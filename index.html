@@ -153,7 +153,7 @@
 <div class="toolbar"><button class="goModules">Voltar aos módulos</button></div>
 <h2 class="module-heading">Tesouraria</h2>
 <div class="toolbar"><label>Mês de referência<input id="month" type="month" required></label></div>
-<nav aria-label="Tesouraria"><button data-tab="mov" aria-pressed="true">Lançamentos</button><button data-tab="report">Relatório</button><button data-tab="history">Histórico</button><button data-tab="settings">Configurações</button></nav>
+<nav aria-label="Tesouraria"><button data-tab="mov" aria-pressed="true">Lançamentos</button><button data-tab="report">Relatório</button><button data-tab="cashboxes">Caixinhas</button><button data-tab="history">Histórico</button><button data-tab="settings">Configurações</button></nav>
 <div class="cards" id="cards"></div>
 <div id="notice" role="status"></div>
 <section id="mov"><h2>Lançamentos</h2>
@@ -161,6 +161,7 @@
 <label>Tipo<select name="type"><option value="out">Despesa</option><option value="in">Entrada</option></select></label>
 <label>Data<input name="date" type="date" required></label>
 <label>Categoria<select name="category" required></select></label>
+<label>Caixa<select name="cashbox"><option value="">Caixa Geral</option></select></label>
 <label>Descrição<input name="description" required maxlength="150"></label>
 <label>Valor (R$)<input name="amount" inputmode="decimal" placeholder="0,00" required></label>
 <label id="purpose">Finalidade<input name="purpose" maxlength="100"></label>
@@ -184,6 +185,19 @@
 <button type="button" id="print">Imprimir</button><span id="downloadReportStatus" role="status"></span></div>
 <h2>Primeira Igreja Batista Regular de Maracanaú<br>Relatório financeiro <span id="reportMonth"></span></h2>
 <div id="reportBody"></div></section>
+<section id="cashboxes" hidden><h2>Caixinhas</h2>
+<form id="boxForm"><label>Nome da caixinha<input name="name" required maxlength="100"></label>
+<button class="primary">Criar caixinha</button></form>
+<p id="boxMessage" role="status"></p>
+<label><span><input id="showArchivedBoxes" type="checkbox" style="width:auto;min-height:0"> Mostrar arquivadas</span></label>
+<div class="module-grid" id="boxList"></div>
+<div id="boxDetail" hidden><h3 id="boxTitle"></h3><p id="boxBalance"></p>
+<div class="toolbar">
+<button id="boxIncome" type="button">Registrar entrada</button>
+<button id="boxExpense" type="button">Registrar saída</button>
+<button id="boxLifecycle" type="button"></button>
+<button id="boxConfirm" type="button" hidden>Confirmar</button>
+</div><div class="scroll" id="boxLedger"></div></div></section>
 <section id="history" hidden><h2>Histórico de alterações</h2><div id="events"></div></section>
 </main>
 <script>
@@ -270,17 +284,20 @@ async function loadMonth() {
   const next = new Date(date+'T00:00:00Z')
   next.setUTCMonth(next.getUTCMonth()+1)
   const until=next.toISOString().slice(0,10)
-  const [report, categories, entries, audit, settings] = await Promise.all([
+  const [report, categories, entries, audit, settings, boxes] = await Promise.all([
     reportFor(selected),
     staff()?allRows('categories','?order=id'):[],
     staff()?allRows('entries','?order=id&entry_date=gte.'+date+'&entry_date=lt.'+until):[],
     staff()?query('audit','?order=id.desc&limit=100'):[],
-    admin()?query('settings','?select=opening_month,opening_cents'):[]
+    admin()?query('settings','?select=opening_month,opening_cents'):[],
+    staff()?readCashboxes():[]
   ])
   monthly=report
+  cashboxes=boxes
+  updateCashboxOptions()
   state={
     categories:categories.map(row=>({id:row.id,name:row.name,group:groups[groupKeys.indexOf(row.report_group)],active:row.active})),
-    entries:entries.map(row=>({id:row.id,type:row.category_id?'out':'in',category:row.category_id||row.income_type,date:row.entry_date,description:row.description,cents:Number(row.cents),purpose:row.purpose||''})),
+    entries:entries.map(row=>({id:row.id,type:row.category_id?'out':'in',category:row.category_id||row.income_type,date:row.entry_date,description:row.description,cents:Number(row.cents),purpose:row.purpose||'',cashbox:row.cashbox_id||''})),
     history:audit.map(row=>({date:row.recorded_at,message:({INSERT:'Inclusão',UPDATE:'Alteração',DELETE:'Exclusão'})[row.operation],details:[row.actor_name,row.after_data?.description||row.before_data?.description||row.after_data?.name||row.before_data?.name].filter(Boolean).join(' · ')})),
     start:settings[0]?.opening_month.slice(0,7)||'',
     opening:Number(settings[0]?.opening_cents||0),
@@ -289,6 +306,7 @@ async function loadMonth() {
 }
 let editingEntry, editingCategory
 let tab = 'mov'
+let cashboxes=[], selectedBox=null, cashboxesInstalled=false
 const month = () => $('month').value
 const money = cents => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100)
 const decimal = cents => (cents/100).toFixed(2).replace('.',',')
@@ -316,7 +334,7 @@ async function save(next,message) {
       else await write('donors','PATCH',target,{quantity:donors})
     }
     await changeRows('categories',state.categories,next.categories,row=>({id:row.id,name:row.name,report_group:groupKeys[groups.indexOf(row.group)],active:row.active}))
-    await changeRows('entries',state.entries,next.entries,row=>({id:row.id,entry_date:row.date,description:row.description,cents:row.cents,category_id:row.type==='out'?row.category:null,income_type:row.type==='in'?row.category:null,purpose:row.purpose||null}))
+    await changeRows('entries',state.entries,next.entries,row=>({id:row.id,entry_date:row.date,description:row.description,cents:row.cents,category_id:row.type==='out'?row.category:null,income_type:row.type==='in'?row.category:null,purpose:row.purpose||null,...(cashboxesInstalled?{cashbox_id:row.cashbox||null}:{})}))
     committed=true
     const changed=next.entries.find(row=>JSON.stringify(row)!==JSON.stringify(state.entries.find(previous=>previous.id===row.id)))
     if(changed)$('month').value=changed.date.slice(0,7)
@@ -365,6 +383,7 @@ function purposeStatus(){
 function resetEntry(){
   editingEntry=undefined
   entry.reset()
+  updateCashboxOptions()
   field(entry,'date').value=month()+'-01'
   $('cancelEntry').hidden=true
   entryOptions()
@@ -375,13 +394,16 @@ function resetCategory(){
   $('cancelCategory').hidden=true
 }
 function render(){
-  document.querySelectorAll('nav button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.tab===tab)))
-  for(const id of ['mov','settings','report','history']) $(id).hidden=id!==tab
+  document.querySelectorAll('nav button').forEach(button=>{
+    button.hidden=!visibleTab(button.dataset.tab)
+    button.setAttribute('aria-pressed',String(button.dataset.tab===tab))
+  })
+  for(const id of ['mov','settings','report','history','cashboxes']) $(id).hidden=id!==tab
   const rows=state.entries.filter(row=>row.date.startsWith(month()+'-')).sort((a,b)=>a.date.localeCompare(b.date))
   const incoming=rows.filter(row=>row.type==='in'), outgoing=rows.filter(row=>row.type==='out')
   const opening=monthly?.opening, closing=monthly?.closing
   $('cards').innerHTML=[['Saldo anterior',opening],['Entradas',monthly?.income],['Saídas',monthly?.expenses],['Saldo final',closing]].map(([label,value])=>'<div>'+label+'<strong>'+(value==null?'—':money(value))+'</strong></div>').join('')
-  $('entries').innerHTML=rows.length ? '<table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="money">Valor</th><th>Ações</th></tr></thead><tbody>'+rows.map(row=>'<tr><td>'+formatDate(row.date)+'</td><td>'+escape(row.description)+'</td><td>'+escape(categoryName(row))+'</td><td class="money">'+(row.type==='out'?'−':'+')+money(row.cents)+'</td><td class="actions"><button data-edit="'+escape(row.id)+'">Editar</button><button data-delete="'+escape(row.id)+'">Excluir</button></td></tr>').join('')+'</tbody></table>' : '<p>Nenhum lançamento neste mês.</p>'
+  $('entries').innerHTML=rows.length ? '<table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Caixa</th><th class="money">Valor</th><th>Ações</th></tr></thead><tbody>'+rows.map(row=>'<tr><td>'+formatDate(row.date)+'</td><td>'+escape(row.description)+'</td><td>'+escape(categoryName(row))+'</td><td>'+escape(cashboxes.find(box=>box.id===row.cashbox)?.name||'Caixa Geral')+'</td><td class="money">'+(row.type==='out'?'−':'+')+money(row.cents)+'</td><td class="actions"><button data-edit="'+escape(row.id)+'">Editar</button><button data-delete="'+escape(row.id)+'">Excluir</button></td></tr>').join('')+'</tbody></table>' : '<p>Nenhum lançamento neste mês.</p>'
   $('categories').innerHTML='<table><thead><tr><th>Nome</th><th>Bloco</th><th>Situação</th><th>Ações</th></tr></thead><tbody>'+state.categories.map(category=>'<tr><td>'+escape(category.name)+'</td><td>'+escape(category.group)+'</td><td>'+(category.active?'Ativa':'Inativa')+'</td><td class="actions"><button data-category-edit="'+category.id+'">Editar</button><button data-category-toggle="'+category.id+'">'+(category.active?'Inativar':'Reativar')+'</button><button data-category-delete="'+category.id+'">Excluir</button></td></tr>').join('')+'</tbody></table>'
   $('events').innerHTML=state.history.length ? '<ul>'+state.history.map(event=>'<li>'+escape(new Date(event.date).toLocaleString('pt-BR'))+' · '+escape(event.message)+' '+escape(event.details)+'</li>').join('')+'</ul>' : '<p>Nenhuma alteração registrada.</p>'
   const lines=(monthly?.lines||[]).map(item=>({type:item.income_type?'in':'out',category:item.income_type,group:groups[groupKeys.indexOf(item.report_group)],description:item.description,purpose:item.purpose,cents:Number(item.cents)}))
@@ -414,12 +436,135 @@ function renderReport(incoming,outgoing,opening,closing){
   html+=block('Resumo do Caixa',row('Total das entradas com o designado',sum(incoming))+row('Total das saídas com o designado',sum(outgoing))+row('Resultado do mês',sum(incoming)-sum(outgoing))+row('Saldo do mês anterior',opening)+row('Saldo para o próximo mês',closing,true))
   $('reportBody').innerHTML=html
 }
+async function readCashboxes(){
+  try{
+    const rows=await allRows('cashbox_balances','?order=name,id')
+    cashboxesInstalled=true
+    return rows
+  }catch(error){
+    if(error.status!==404)throw error
+    cashboxesInstalled=false
+    return []
+  }
+}
+
+function updateCashboxOptions(selected=field(entry,'cashbox').value){
+  const select=field(entry,'cashbox')
+  select.innerHTML='<option value="">Caixa Geral</option>'+cashboxes.filter(box=>!box.archived||box.id===selected)
+    .map(box=>'<option value="'+escape(box.id)+'">'+escape(box.name)+'</option>').join('')
+  select.value=cashboxes.some(box=>box.id===selected)?selected:''
+  select.closest('label').hidden=!cashboxesInstalled
+}
+
+function renderCashboxList(){
+  const boxes=cashboxes.filter(box=>!box.archived||$('showArchivedBoxes').checked)
+  $('boxList').innerHTML=boxes.map(box=>'<button type="button" data-box="'+escape(box.id)+'">'+
+    escape(box.name)+'<small>'+money(box.balance)+(box.archived?' · Arquivada':'')+'</small></button>').join('')||
+    '<p>Nenhuma caixinha para exibir.</p>'
+}
+
+async function renderCashboxDetail(){
+  const box=cashboxes.find(item=>item.id===selectedBox)
+  $('boxDetail').hidden=true
+  $('boxConfirm').hidden=true
+  $('boxLedger').textContent=''
+  if(!box)return
+  const rows=await allRows('entries','?select=entry_date,description,cents,income_type&cashbox_id=eq.'+encodeURIComponent(box.id)+'&order=entry_date.desc,id.desc')
+  $('boxTitle').textContent=box.name
+  $('boxBalance').textContent='Saldo da caixinha: '+money(box.balance)
+  for(const id of ['boxIncome','boxExpense'])$(id).hidden=box.archived
+  $('boxLifecycle').textContent=box.archived?'Reativar':box.used?'Arquivar':'Excluir'
+  $('boxLifecycle').disabled=!box.archived&&box.used&&Number(box.balance)!==0
+  $('boxLedger').innerHTML=rows.length?'<table><thead><tr><th>Data</th><th>Descrição</th><th>Movimento</th><th class="money">Valor</th></tr></thead><tbody>'+
+    rows.map(row=>'<tr><td>'+escape(formatDate(row.entry_date))+'</td><td>'+escape(row.description)+'</td><td>'+
+      (row.income_type?'Entrada':'Saída')+'</td><td class="money">'+money(row.cents)+'</td></tr>').join('')+'</tbody></table>':
+    '<p>Nenhuma movimentação registrada.</p>'
+  $('boxDetail').hidden=false
+}
+
+async function refreshCashboxes(change){
+  if(busy)return
+  busy=true
+  let saved=false
+  $('boxMessage').textContent=''
+  try{
+    if(change){await change();saved=true}
+    cashboxes=await readCashboxes()
+    updateCashboxOptions()
+    renderCashboxList()
+    await renderCashboxDetail()
+    if(saved)$('boxMessage').textContent='Alteração salva.'
+  }catch(error){
+    if(error.status===401)logout('Sessão expirada. Entre novamente.')
+    else $('boxMessage').textContent=saved?'Alteração salva. Reabra a aba para atualizar.':error.message
+  }finally{busy=false}
+}
+
+$('showArchivedBoxes').onchange=()=>{
+  if(!$('showArchivedBoxes').checked&&cashboxes.find(box=>box.id===selectedBox)?.archived){
+    selectedBox=null
+    $('boxDetail').hidden=true
+  }
+  renderCashboxList()
+}
+
+$('boxForm').onsubmit=event=>{
+  event.preventDefault()
+  const form=event.currentTarget
+  const name=field(form,'name').value.trim()
+  if(!name){$('boxMessage').textContent='Informe um nome.';return}
+  refreshCashboxes(async()=>{
+    const [box]=await request('/rest/v1/pibrm_cashboxes',{method:'POST',body:{name}})
+    selectedBox=box.id
+    form.reset()
+  })
+}
+
+$('boxList').onclick=event=>{
+  const button=event.target.closest('[data-box]')
+  if(!button||busy)return
+  selectedBox=button.dataset.box
+  refreshCashboxes()
+}
+
+$('boxLifecycle').onclick=()=>{ $('boxConfirm').hidden=!$('boxConfirm').hidden }
+$('boxConfirm').onclick=()=>refreshCashboxes(async()=>{
+  const box=cashboxes.find(item=>item.id===selectedBox)
+  if(!box)return
+  const filter='?id=eq.'+encodeURIComponent(box.id)
+  if(box.used||box.archived){
+    await write('cashboxes','PATCH',filter,{archived:!box.archived})
+    if(!box.archived)$('showArchivedBoxes').checked=true
+  }else{
+    await write('cashboxes','DELETE',filter)
+    selectedBox=null
+  }
+})
+
+for(const [button,type] of [['boxIncome','in'],['boxExpense','out']]){
+  $(button).onclick=()=>{
+    if(busy)return
+    resetEntry()
+    field(entry,'type').value=type
+    entryOptions()
+    updateCashboxOptions(selectedBox)
+    tab='mov'
+    render()
+    field(entry,'category').focus()
+  }
+}
+
+
 function visibleTab(name){
+  if(name==='cashboxes')return staff()&&cashboxesInstalled
   return name==='report'||(name==='settings'?admin():staff())
 }
 document.querySelector('nav').addEventListener('click',event=>{
   const target=event.target.dataset.tab
-  if(target && visibleTab(target)){tab=target;render()}
+  if(busy||!target||!visibleTab(target))return
+  tab=target
+  render()
+  if(target==='cashboxes')refreshCashboxes()
 })
 $('month').addEventListener('change',async()=>{
   if(busy||!month())return
@@ -565,7 +710,7 @@ entry.onsubmit=async event=>{
   }
   const next=structuredClone(state)
   const before=state.entries.find(row=>row.id===editingEntry)
-  const row={id:editingEntry||crypto.randomUUID(),date:data.get('date'),type:data.get('type'),category:data.get('category'),description,cents,purpose}
+  const row={id:editingEntry||crypto.randomUUID(),date:data.get('date'),type:data.get('type'),category:data.get('category'),description,cents,purpose,cashbox:data.get('cashbox')||''}
   if(before) next.entries=next.entries.map(item=>item.id===row.id?row:item)
   else next.entries.push(row)
   const detail=(before?before.description+' ('+money(before.cents)+') → ':'')+description+' ('+money(cents)+')'
@@ -609,6 +754,7 @@ $('entries').onclick=async event=>{
   for(const name of ['date','type','description','purpose']) field(entry,name).value=row[name]
   field(entry,'amount').value=decimal(row.cents)
   entryOptions(row.category)
+  updateCashboxOptions(row.cashbox)
   $('cancelEntry').hidden=false
   field(entry,'description').focus()
 }
@@ -864,6 +1010,13 @@ memberForm.onsubmit=async event=>{
 
 function logout(message='') {
   account=token=monthly=null
+  cashboxes=[]
+  selectedBox=null
+  cashboxesInstalled=false
+  for(const id of ['boxList','boxTitle','boxBalance','boxLedger','boxMessage'])$(id).textContent=''
+  $('boxDetail').hidden=true
+  $('boxForm').reset()
+  updateCashboxOptions()
   state=empty()
   $('workspace').hidden=true
   clearPeople()
