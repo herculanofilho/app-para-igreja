@@ -85,7 +85,13 @@
 <main id="access"><section><h2>Entrar no app</h2>
 <form id="login"><label>E-mail<input name="email" type="email" autocomplete="username" required></label>
 <label>Senha<input name="password" type="password" autocomplete="current-password" required></label>
-<button class="primary">Entrar</button></form><p id="loginMessage" role="status"></p></section></main>
+<button class="primary">Entrar</button></form><p id="loginMessage" role="status"></p>
+<p><button id="openSignup" type="button">Solicitar cadastro</button></p>
+<form id="signupForm" hidden>
+<label>Nome<input name="person" autocomplete="name" minlength="2" maxlength="100" required></label>
+<label>E-mail<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+<button class="primary">Enviar solicitação</button>
+</form><p id="signupMessage" role="status"></p></section></main>
 <main id="acceptInvite" hidden><section><h2>Crie sua senha</h2>
 <form id="passwordForm">
 <label>Nova senha<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
@@ -109,7 +115,8 @@
 <button class="primary" value="invite">Convidar usuário</button>
 <button value="save">Salvar acesso</button></form>
 <p><small>Convide uma pessoa nova ou salve alterações no acesso de uma conta existente.</small></p>
-<p id="userMessage" role="status"></p><div id="userList" class="scroll"></div></section></main>
+<p id="userMessage" role="status"></p><div id="userList" class="scroll"></div></section>
+<section><h2>Solicitações de cadastro</h2><p id="signupAdminMessage" role="status"></p><div id="signupList" class="scroll"></div></section></main>
 <main id="workspace" hidden>
 <div class="toolbar"><button class="goModules">Voltar aos módulos</button></div>
 <h2 class="module-heading">Tesouraria</h2>
@@ -509,7 +516,8 @@ function logout(message='') {
   $('modules').hidden=true
   $('userManagement').hidden=true
   $('access').hidden=false
-  for(const id of ['entries','categories','events','reportBody','cards','identity','notice','userList','userMessage','moduleMessage'])$(id).textContent=''
+  for(const id of ['entries','categories','events','reportBody','cards','identity','notice','userList','userMessage','moduleMessage','signupList','signupAdminMessage'])$(id).textContent=''
+  signupRequests=[]
   $('userForm').reset()
   entry.reset()
   categoryForm.reset()
@@ -543,6 +551,53 @@ $('openTreasury').onclick=async()=>{
 }
 const userForm=$('userForm')
 let listedUsers=[]
+let signupRequests=[]
+const signupForm=$('signupForm')
+$('openSignup').onclick=()=>{
+  signupForm.hidden=!signupForm.hidden
+  if(!signupForm.hidden)field(signupForm,'person').focus()
+}
+signupForm.onsubmit=async event=>{
+  event.preventDefault()
+  const button=signupForm.querySelector('button')
+  button.disabled=true
+  try{
+    await request('/rest/v1/rpc/pibrm_request_signup',{method:'POST',body:{
+      person_name:field(signupForm,'person').value,
+      person_email:field(signupForm,'email').value
+    }})
+    signupForm.reset()
+    signupForm.hidden=true
+    $('signupMessage').textContent='Se for um novo cadastro, sua solicitação será analisada. Aguarde o convite por e-mail.'
+  }catch(error){
+    $('signupMessage').textContent='Não foi possível enviar a solicitação. '+error.message
+  }finally{button.disabled=false}
+}
+async function listSignupRequests(){
+  signupRequests=await request('/rest/v1/rpc/pibrm_list_signup_requests',{method:'POST',body:{}})
+  $('signupList').innerHTML=signupRequests.length
+    ? '<table><thead><tr><th>Nome</th><th>E-mail</th><th>Ações</th></tr></thead><tbody>'+signupRequests.map((item,index)=>'<tr><td>'+escape(item.display_name)+'</td><td>'+escape(item.email)+'</td><td><button data-review="'+index+'">Revisar</button> <button data-dismiss="'+index+'">Arquivar</button></td></tr>').join('')+'</tbody></table>'
+    : '<p>Nenhuma solicitação pendente.</p>'
+}
+$('signupList').onclick=async event=>{
+  const {review,dismiss}=event.target.dataset
+  const item=signupRequests[review??dismiss]
+  if(!item||busy)return
+  if(review!==undefined){
+    userForm.reset()
+    field(userForm,'person').value=item.display_name
+    field(userForm,'email').value=item.email
+    field(userForm,'role').focus()
+    return
+  }
+  busy=true
+  try{
+    await request('/rest/v1/rpc/pibrm_dismiss_signup_request',{method:'POST',body:{request_id:item.id}})
+    await listSignupRequests()
+    $('signupAdminMessage').textContent='Solicitação arquivada.'
+  }catch(error){$('signupAdminMessage').textContent=error.message}
+  finally{busy=false}
+}
 async function listUsers(){
   listedUsers=await request('/rest/v1/rpc/pibrm_list_users',{method:'POST',body:{}})
   $('userList').innerHTML='<table><thead><tr><th>Nome</th><th>E-mail</th><th>Nível na Tesouraria</th><th>Gestão de Usuários</th><th>Acesso</th><th>Ações</th></tr></thead><tbody>'+listedUsers.map((user,index)=>'<tr><td>'+escape(user.display_name)+'</td><td>'+escape(user.email)+'</td><td>'+({admin:'Nível 3',treasurer:'Nível 2',viewer:'Nível 1'})[user.role]+'</td><td>'+(user.manages_users?'Sim':'Não')+'</td><td>'+(user.active?'Ativo':'Desativado')+'</td><td><button data-user-index="'+index+'">Editar</button></td></tr>').join('')+'</tbody></table>'
@@ -551,7 +606,7 @@ $('openUsers').onclick=async()=>{
   if(busy||!account?.manages_users)return
   busy=true
   try{
-    await listUsers()
+    await Promise.all([listUsers(),listSignupRequests()])
     $('moduleMessage').textContent=''
     $('userMessage').textContent=''
     $('modules').hidden=true
@@ -589,7 +644,7 @@ userForm.onsubmit=async event=>{
       $('userMessage').textContent='Acesso salvo. Entre novamente para aplicar mudanças na sua própria conta.'
     }
     userForm.reset()
-    await listUsers()
+    await Promise.all([listUsers(),listSignupRequests()])
   }catch(error){
     if(error.status===401)logout('Sessão expirada. Entre novamente.')
     else $('userMessage').textContent=error.message
