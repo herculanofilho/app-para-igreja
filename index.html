@@ -82,7 +82,9 @@
 @media print{body{background:white;font-size:10pt;color:black}header,main>:not(#report),#report .toolbar{display:none!important}main,#report{max-width:none;margin:0;padding:0;border:0}#report[hidden]{display:block!important}#report table{margin:0}#report td,#report th{border:1px solid #333;padding:3px 6px}#report tr{break-inside:avoid}#report h3{break-after:avoid}#report .total{print-color-adjust:exact}}
 #reportBody h3.report-section{padding:8px 12px;border-radius:6px;margin:24px 0 8px;font-size:1.15rem;print-color-adjust:exact}
 #reportBody [data-tone="in"]{background:#dcfce7;color:#14532d}
-#reportBody [data-tone="out"]{background:#fee2e2;color:#7f1d1d}
+#reportBody h3[data-tone="out"]{background:#fee2e2;color:#7f1d1d}
+#reportBody h3[data-tone="out-detail"]{color:#991b1b}
+#reportBody table[data-tone="out-detail"] .total td{background:#fff1f2;color:#881337;border-color:#f3d4d9;print-color-adjust:exact}
 #reportBody [data-tone="summary"]{background:#163d32;color:white}
 #reportBody .closing-balance td{background:#163d32;color:white;font-size:1.1rem;font-weight:800;padding:12px 8px;print-color-adjust:exact}
 </style>
@@ -432,8 +434,8 @@ function renderReport(incoming,outgoing,opening,closing){
   const date=new Date(month()+'-01T12:00:00')
   $('reportMonth').textContent=date.toLocaleDateString('pt-BR',{month:'long',year:'numeric'})
   const row=(label,value,total=false,closingRow=false)=>'<tr'+(closingRow?' class="total closing-balance"':total?' class="total"':'')+'><td>'+escape(label)+'</td><td class="money">'+(value==null?'—':money(value))+'</td></tr>'
-  const headingLine=(title,tone='')=>'<h3'+(tone?' class="report-section" data-tone="'+tone+'"':'')+'>'+escape(title)+'</h3>'
-  const block=(title,lines,tone)=>headingLine(title,tone)+'<table><tbody>'+lines+'</tbody></table>'
+  const headingLine=(title,tone='')=>'<h3'+(tone==='out-detail'?' data-tone="out-detail"':tone?' class="report-section" data-tone="'+tone+'"':'')+'>'+escape(title)+'</h3>'
+  const block=(title,lines,tone)=>headingLine(title,tone)+'<table'+(tone==='out-detail'?' data-tone="out-detail"':'')+'><tbody>'+lines+'</tbody></table>'
   const ordinary=incoming.filter(item=>item.category!=='designated')
   const designated=incoming.filter(item=>item.category==='designated')
   let html=headingLine('Entradas','in')+block('Entradas — Ofertas e Dízimos',income.filter(([id])=>id!=='designated').map(([id,name])=>{
@@ -445,10 +447,10 @@ function renderReport(incoming,outgoing,opening,closing){
   html+=headingLine('Saídas','out')
   for(const group of groups){
     const items=outgoing.filter(item=>item.group===group)
-    html+=block(group,items.map(item=>row(item.description+(item.purpose?' · '+item.purpose:''),item.cents)).join('')+row('Subtotal',sum(items),true))
+    html+=block(group,items.map(item=>row(item.description+(item.purpose?' · '+item.purpose:''),item.cents)).join('')+row('Subtotal',sum(items),true),'out-detail')
     if(group===groups[1]){
       const ordinaryOut=outgoing.filter(item=>item.group!==groups[2])
-      html+='<table><tbody>'+row('Total das saídas do mês',sum(ordinaryOut),true)+'</tbody></table>'
+      html+='<table data-tone="out-detail"><tbody>'+row('Total das saídas do mês',sum(ordinaryOut),true)+'</tbody></table>'
     }
   }
   html+=block('Resumo do Caixa',row('Total das entradas com o designado',sum(incoming))+row('Total das saídas com o designado',sum(outgoing))+row('Resultado do mês',sum(incoming)-sum(outgoing))+row('Saldo do mês anterior',opening)+row('Saldo para o próximo mês',closing,true,true),'summary')
@@ -663,7 +665,7 @@ async function buildReportPdf(title, blocks){
   function heading(title,tone){
     if(!title)return
     if(headingColors[tone])page.drawRectangle({x:margin,y:y-18,width:width-2*margin,height:20,color:headingColors[tone]})
-    line(printable(title),margin+(tone?5:0),y-12,bold,11,tone==='summary'?white:tone==='out'?rgb(.5,.1,.1):green)
+    line(printable(title),margin+(tone?5:0),y-12,bold,11,tone==='summary'?white:tone==='out'||tone==='out-detail'?rgb(.5,.1,.1):green)
     y-=24
   }
 
@@ -679,10 +681,12 @@ async function buildReportPdf(title, blocks){
         newPage()
         if(block.title)heading(block.title+' (continuação)',block.tone)
       }
-      if(row.total)page.drawRectangle({x:margin,y:y-rowHeight,width:width-2*margin,height:rowHeight,color:row.closing?green:gray})
-      lines.forEach((value,index)=>line(value,margin+5,y-13-index*lineHeight,font,fontSize,row.closing?white:black))
+      const expenseTotal=row.total&&block.tone==='out-detail'
+      const textColor=row.closing?white:expenseTotal?rgb(.53,.07,.2):black
+      if(row.total)page.drawRectangle({x:margin,y:y-rowHeight,width:width-2*margin,height:rowHeight,color:row.closing?green:expenseTotal?rgb(1,.94,.95):gray})
+      lines.forEach((value,index)=>line(value,margin+5,y-13-index*lineHeight,font,fontSize,textColor))
       const amount=printable(row.amount)
-      line(amount,width-margin-5-font.widthOfTextAtSize(amount,row.closing?12:fontSize),y-13,font,row.closing?12:fontSize,row.closing?white:black)
+      line(amount,width-margin-5-font.widthOfTextAtSize(amount,row.closing?12:fontSize),y-13,font,row.closing?12:fontSize,textColor)
       page.drawLine({start:{x:margin,y:y-rowHeight},end:{x:width-margin,y:y-rowHeight},thickness:.35,color:gray})
       y-=rowHeight
     }
@@ -707,7 +711,7 @@ $('downloadReport').onclick=async()=>{
       continue
     }
     if(element.tagName!=='TABLE')continue
-    blocks.push({title:heading,tone,rows:Array.from(element.rows,row=>({
+    blocks.push({title:heading,tone:element.dataset.tone||tone,rows:Array.from(element.rows,row=>({
       label:row.cells[0].textContent,
       amount:row.cells[1]?.textContent??'',
       total:row.classList.contains('total'),closing:row.classList.contains('closing-balance')
