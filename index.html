@@ -161,6 +161,7 @@
 <label>Tipo<select name="type"><option value="out">Despesa</option><option value="in">Entrada</option></select></label>
 <label>Data<input name="date" type="date" required></label>
 <label>Categoria<select name="category" required></select></label>
+<label id="paymentField">Forma de pagamento<select name="payment"><option value="">Selecione</option><option value="cash">Dinheiro em Espécie</option><option value="bank">Conta Bancária</option></select></label>
 <label>Caixa<select name="cashbox"><option value="">Caixa Geral</option></select></label>
 <label>Descrição<input name="description" required maxlength="150"></label>
 <label>Valor (R$)<input name="amount" inputmode="decimal" placeholder="0,00" required></label>
@@ -297,7 +298,7 @@ async function loadMonth() {
   updateCashboxOptions()
   state={
     categories:categories.map(row=>({id:row.id,name:row.name,group:groups[groupKeys.indexOf(row.report_group)],active:row.active})),
-    entries:entries.map(row=>({id:row.id,type:row.category_id?'out':'in',category:row.category_id||row.income_type,date:row.entry_date,description:row.description,cents:Number(row.cents),purpose:row.purpose||'',cashbox:row.cashbox_id||''})),
+    entries:entries.map(row=>({id:row.id,type:row.category_id?'out':'in',category:row.category_id||row.income_type,date:row.entry_date,description:row.description,cents:Number(row.cents),purpose:row.purpose||'',cashbox:row.cashbox_id||'',payment:row.payment_method||''})),
     history:audit.map(row=>({date:row.recorded_at,message:({INSERT:'Inclusão',UPDATE:'Alteração',DELETE:'Exclusão'})[row.operation],details:[row.actor_name,row.after_data?.description||row.before_data?.description||row.after_data?.name||row.before_data?.name].filter(Boolean).join(' · ')})),
     start:settings[0]?.opening_month.slice(0,7)||'',
     opening:Number(settings[0]?.opening_cents||0),
@@ -334,7 +335,7 @@ async function save(next,message) {
       else await write('donors','PATCH',target,{quantity:donors})
     }
     await changeRows('categories',state.categories,next.categories,row=>({id:row.id,name:row.name,report_group:groupKeys[groups.indexOf(row.group)],active:row.active}))
-    await changeRows('entries',state.entries,next.entries,row=>({id:row.id,entry_date:row.date,description:row.description,cents:row.cents,category_id:row.type==='out'?row.category:null,income_type:row.type==='in'?row.category:null,purpose:row.purpose||null,...(cashboxesInstalled?{cashbox_id:row.cashbox||null}:{})}))
+    await changeRows('entries',state.entries,next.entries,row=>({id:row.id,entry_date:row.date,description:row.description,cents:row.cents,category_id:row.type==='out'?row.category:null,income_type:row.type==='in'?row.category:null,purpose:row.purpose||null,payment_method:row.type==='out'?(row.payment||null):null,...(cashboxesInstalled?{cashbox_id:row.cashbox||null}:{})}))
     committed=true
     const changed=next.entries.find(row=>JSON.stringify(row)!==JSON.stringify(state.entries.find(previous=>previous.id===row.id)))
     if(changed)$('month').value=changed.date.slice(0,7)
@@ -374,7 +375,14 @@ function entryOptions(selected) {
   select.value=options.some(([id])=>id===selected) ? selected : ''
   purposeStatus()
 }
+const paymentLabels={cash:'Dinheiro em Espécie',bank:'Conta Bancária'}
+function paymentLabel(value){return paymentLabels[value]??'Não informado'}
 function purposeStatus(){
+  const payment=field(entry,'payment')
+  const expense=field(entry,'type').value==='out'
+  $('paymentField').hidden=!expense
+  payment.disabled=!expense
+  payment.required=expense
   const category=field(entry,'category').value
   const designated=field(entry,'type').value==='in' ? category==='designated' : cat(category)?.group===groups[2]
   $('purpose').hidden=!designated
@@ -403,7 +411,7 @@ function render(){
   const incoming=rows.filter(row=>row.type==='in'), outgoing=rows.filter(row=>row.type==='out')
   const opening=monthly?.opening, closing=monthly?.closing
   $('cards').innerHTML=[['Saldo anterior',opening],['Entradas',monthly?.income],['Saídas',monthly?.expenses],['Saldo final',closing]].map(([label,value])=>'<div>'+label+'<strong>'+(value==null?'—':money(value))+'</strong></div>').join('')
-  $('entries').innerHTML=rows.length ? '<table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Caixa</th><th class="money">Valor</th><th>Ações</th></tr></thead><tbody>'+rows.map(row=>'<tr><td>'+formatDate(row.date)+'</td><td>'+escape(row.description)+'</td><td>'+escape(categoryName(row))+'</td><td>'+escape(cashboxes.find(box=>box.id===row.cashbox)?.name||'Caixa Geral')+'</td><td class="money">'+(row.type==='out'?'−':'+')+money(row.cents)+'</td><td class="actions"><button data-edit="'+escape(row.id)+'">Editar</button><button data-delete="'+escape(row.id)+'">Excluir</button></td></tr>').join('')+'</tbody></table>' : '<p>Nenhum lançamento neste mês.</p>'
+  $('entries').innerHTML=rows.length ? '<table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Caixa</th><th>Forma de pagamento</th><th class="money">Valor</th><th>Ações</th></tr></thead><tbody>'+rows.map(row=>'<tr><td>'+formatDate(row.date)+'</td><td>'+escape(row.description)+'</td><td>'+escape(categoryName(row))+'</td><td>'+escape(cashboxes.find(box=>box.id===row.cashbox)?.name||'Caixa Geral')+'</td><td>'+escape(row.type==='out'?paymentLabel(row.payment):'—')+'</td><td class="money">'+(row.type==='out'?'−':'+')+money(row.cents)+'</td><td class="actions"><button data-edit="'+escape(row.id)+'">Editar</button><button data-delete="'+escape(row.id)+'">Excluir</button></td></tr>').join('')+'</tbody></table>' : '<p>Nenhum lançamento neste mês.</p>'
   $('categories').innerHTML='<table><thead><tr><th>Nome</th><th>Bloco</th><th>Situação</th><th>Ações</th></tr></thead><tbody>'+state.categories.map(category=>'<tr><td>'+escape(category.name)+'</td><td>'+escape(category.group)+'</td><td>'+(category.active?'Ativa':'Inativa')+'</td><td class="actions"><button data-category-edit="'+category.id+'">Editar</button><button data-category-toggle="'+category.id+'">'+(category.active?'Inativar':'Reativar')+'</button><button data-category-delete="'+category.id+'">Excluir</button></td></tr>').join('')+'</tbody></table>'
   $('events').innerHTML=state.history.length ? '<ul>'+state.history.map(event=>'<li>'+escape(new Date(event.date).toLocaleString('pt-BR'))+' · '+escape(event.message)+' '+escape(event.details)+'</li>').join('')+'</ul>' : '<p>Nenhuma alteração registrada.</p>'
   const lines=(monthly?.lines||[]).map(item=>({type:item.income_type?'in':'out',category:item.income_type,group:groups[groupKeys.indexOf(item.report_group)],description:item.description,purpose:item.purpose,cents:Number(item.cents)}))
@@ -469,15 +477,15 @@ async function renderCashboxDetail(){
   $('boxConfirm').hidden=true
   $('boxLedger').textContent=''
   if(!box)return
-  const rows=await allRows('entries','?select=entry_date,description,cents,income_type&cashbox_id=eq.'+encodeURIComponent(box.id)+'&order=entry_date.desc,id.desc')
+  const rows=await allRows('entries','?select=entry_date,description,cents,income_type,payment_method&cashbox_id=eq.'+encodeURIComponent(box.id)+'&order=entry_date.desc,id.desc')
   $('boxTitle').textContent=box.name
   $('boxBalance').textContent='Saldo da caixinha: '+money(box.balance)
   for(const id of ['boxIncome','boxExpense'])$(id).hidden=box.archived
   $('boxLifecycle').textContent=box.archived?'Reativar':box.used?'Arquivar':'Excluir'
   $('boxLifecycle').disabled=!box.archived&&box.used&&Number(box.balance)!==0
-  $('boxLedger').innerHTML=rows.length?'<table><thead><tr><th>Data</th><th>Descrição</th><th>Movimento</th><th class="money">Valor</th></tr></thead><tbody>'+
+  $('boxLedger').innerHTML=rows.length?'<table><thead><tr><th>Data</th><th>Descrição</th><th>Movimento</th><th>Forma de pagamento</th><th class="money">Valor</th></tr></thead><tbody>'+
     rows.map(row=>'<tr><td>'+escape(formatDate(row.entry_date))+'</td><td>'+escape(row.description)+'</td><td>'+
-      (row.income_type?'Entrada':'Saída')+'</td><td class="money">'+money(row.cents)+'</td></tr>').join('')+'</tbody></table>':
+      (row.income_type?'Entrada':'Saída')+'</td><td>'+escape(row.income_type?'—':paymentLabel(row.payment_method))+'</td><td class="money">'+money(row.cents)+'</td></tr>').join('')+'</tbody></table>':
     '<p>Nenhuma movimentação registrada.</p>'
   $('boxDetail').hidden=false
 }
@@ -710,7 +718,7 @@ entry.onsubmit=async event=>{
   }
   const next=structuredClone(state)
   const before=state.entries.find(row=>row.id===editingEntry)
-  const row={id:editingEntry||crypto.randomUUID(),date:data.get('date'),type:data.get('type'),category:data.get('category'),description,cents,purpose,cashbox:data.get('cashbox')||''}
+  const row={id:editingEntry||crypto.randomUUID(),date:data.get('date'),type:data.get('type'),category:data.get('category'),description,cents,purpose,cashbox:data.get('cashbox')||'',payment:data.get('type')==='out'?(data.get('payment')||''):''}
   if(before) next.entries=next.entries.map(item=>item.id===row.id?row:item)
   else next.entries.push(row)
   const detail=(before?before.description+' ('+money(before.cents)+') → ':'')+description+' ('+money(cents)+')'
@@ -755,6 +763,7 @@ $('entries').onclick=async event=>{
   field(entry,'amount').value=decimal(row.cents)
   entryOptions(row.category)
   updateCashboxOptions(row.cashbox)
+  field(entry,'payment').value=row.payment
   $('cancelEntry').hidden=false
   field(entry,'description').focus()
 }
