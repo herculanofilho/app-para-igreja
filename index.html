@@ -1008,7 +1008,12 @@ userForm.onsubmit=async event=>{
 const inviteFragment=new URLSearchParams(location.hash.slice(1))
 if(inviteFragment.has('access_token')||inviteFragment.has('error_code')){
   history.replaceState(null,'',location.pathname+location.search)
-  if(inviteFragment.get('type')==='invite'&&inviteFragment.get('access_token')){
+  const isRecovery=inviteFragment.get('type')==='recovery'
+  if((isRecovery||inviteFragment.get('type')==='invite')&&inviteFragment.get('access_token')){
+    if(isRecovery){
+      $('acceptInvite').querySelector('h2').textContent='Redefinir senha'
+      $('passwordForm').querySelector('button').textContent='Salvar nova senha'
+    }
     let inviteToken=inviteFragment.get('access_token')
     $('access').hidden=true
     $('acceptInvite').hidden=false
@@ -1035,13 +1040,13 @@ if(inviteFragment.has('access_token')||inviteFragment.has('error_code')){
         inviteToken=null
         form.reset()
         $('acceptInvite').hidden=true
-        logout('Senha criada. Entre com seu e-mail e sua nova senha.')
+        logout(isRecovery?'Senha redefinida. Entre com sua nova senha.':'Senha criada. Entre com seu e-mail e sua nova senha.')
       }catch(error){
         $('inviteMessage').textContent=error.message
       }finally{button.disabled=false}
     }
   }else if(inviteFragment.has('error_code')){
-    $('loginMessage').textContent='O link do convite é inválido ou expirou.'
+    $('loginMessage').textContent='O link é inválido ou expirou. Solicite um novo e-mail.'
   }
 }
 $('login').onsubmit=async event=>{
