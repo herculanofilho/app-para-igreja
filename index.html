@@ -440,6 +440,7 @@ function renderReport(incoming,outgoing,opening,closing){
   const designated=incoming.filter(item=>item.category==='designated')
   let html=headingLine('Entradas','in')+block('Entradas — Ofertas e Dízimos',income.filter(([id])=>id!=='designated').map(([id,name])=>{
     const items=ordinary.filter(item=>item.category===id)
+    if(id==='other')return items.map(item=>row(item.description ? name+' — '+item.description : name,item.cents)).join('')
     const donors=state.donors[month()]
     return items.length ? row(name+(id==='tithe'&&donors!==undefined?' · '+donors+' dizimistas':''),sum(items)) : ''
   }).join('')+row('Total de ofertas e dízimos',sum(ordinary),true))
