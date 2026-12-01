@@ -128,11 +128,22 @@
 <section id="personDetail" hidden>
 <h2 id="personHeading"></h2>
 <p id="personSummary"></p>
+<p id="personAddress" hidden></p>
 <form id="memberForm" hidden>
 <label>Ação<select name="action" required></select></label>
 <label>Nome completo<input name="person" minlength="2" maxlength="150"></label>
 <label>Data de nascimento<input name="born" type="date"></label>
 <label>Categoria<select name="category"><option value="">Selecione</option><option value="voter">Votante</option><option value="inactive">Inativo</option></select></label>
+<fieldset id="addressFields" hidden><legend>Endereço (opcional)</legend>
+<label>CEP<input name="cep" inputmode="numeric" pattern="[0-9]{5}-?[0-9]{3}" maxlength="9" placeholder="00000-000"></label>
+<button id="lookupCep" type="button">Buscar CEP</button><p id="cepStatus" role="status"></p>
+<label>Logradouro<input name="street" maxlength="150"></label>
+<label>Número<input name="number" maxlength="30"></label>
+<label>Complemento<input name="complement" maxlength="100"></label>
+<label>Bairro<input name="district" maxlength="100"></label>
+<label>Cidade<input name="city" maxlength="100"></label>
+<label>UF<input name="uf" maxlength="2" pattern="[A-Za-z]{2}"></label>
+</fieldset>
 <label id="memberDate">Data efetiva<input name="effective" type="date"></label>
 <label id="memberAdmission">Forma de ingresso<select name="admission"><option value="">Selecione</option><option>Batismo</option><option>Carta de transferência</option><option>Testemunho</option></select></label>
 <label id="memberExit">Motivo do desligamento<select name="exitReason"><option value="">Selecione</option><option>Transferência</option><option>Exclusão</option><option>A pedido do interessado</option><option>Falecimento</option></select></label>
@@ -915,14 +926,55 @@ const relationshipNames = {
 }
 const membershipActions = {admit:'Registrar admissão', classify:'Alterar categoria', leave:'Registrar desligamento', edit:'Editar dados pessoais'}
 const memberForm = $('memberForm')
+const addressKeys=['cep','street','number','complement','district','city','uf']
+let addressLookup=0
+let loadedCep=''
+const normalizeCep=value=>value.trim().replace('-','')
+async function lookupAddress(){
+  const cep=normalizeCep(field(memberForm,'cep').value)
+  if(!/^[0-9]{8}$/.test(cep)){
+    $('cepStatus').textContent='Informe um CEP com oito dígitos.'
+    return
+  }
+  const lookup=++addressLookup
+  const mapping={street:'logradouro',district:'bairro',city:'localidade',uf:'uf'}
+  const before=Object.fromEntries(Object.keys(mapping).map(key=>[key,field(memberForm,key).value]))
+  const status=$('cepStatus')
+  status.textContent='Consultando CEP…'
+  try{
+    const response=await fetch('https://viacep.com.br/ws/'+cep+'/json/')
+    if(!response.ok)throw new Error()
+    const result=await response.json()
+    if(lookup!==addressLookup||normalizeCep(field(memberForm,'cep').value)!==cep)return
+    if(result.erro){status.textContent='CEP não encontrado. Preencha o endereço manualmente.';return}
+    for(const [key,source] of Object.entries(mapping)){
+      const input=field(memberForm,key)
+      if(input.value===before[key]&&typeof result[source]==='string'&&result[source])input.value=result[source]
+    }
+    loadedCep=cep
+    status.textContent='Confira os dados e complete o número e o complemento, se houver.'
+  }catch{
+    if(lookup===addressLookup)status.textContent='Consulta indisponível. Preencha o endereço manualmente.'
+  }
+}
+$('lookupCep').onclick=lookupAddress
+field(memberForm,'cep').oninput=()=>{
+  addressLookup++
+  $('cepStatus').textContent=''
+}
+field(memberForm,'cep').onblur=()=>{
+  const cep=normalizeCep(field(memberForm,'cep').value)
+  if(/^[0-9]{8}$/.test(cep)&&cep!==loadedCep)lookupAddress()
+}
 let peopleMode, peopleRows=[], selectedPerson
 
 function clearPeople(){
   peopleRows=[]
   selectedPerson=null
+  addressLookup++
   $('peopleArea').hidden=true
   $('personDetail').hidden=true
-  for(const id of ['peopleList','personHeading','personSummary','personHistory','peopleMessage'])$(id).textContent=''
+  for(const id of ['peopleList','personHeading','personSummary','personAddress','personHistory','peopleMessage'])$(id).textContent=''
   memberForm.reset()
 }
 
@@ -980,6 +1032,9 @@ $('peopleFilter').onchange=renderPeople
 
 function updateMembershipFields(){
   const action=field(memberForm,'action').value
+  const addressFields=$('addressFields')
+  addressFields.hidden=action!=='admit'&&action!=='edit'
+  addressFields.disabled=addressFields.hidden
   const controls={
     person:!selectedPerson||action==='edit', born:!selectedPerson||action==='edit',
     category:action==='admit'||action==='classify', effective:action!=='edit',
@@ -1001,6 +1056,16 @@ async function openPerson(row){
   $('personSummary').textContent=row?[personLabel(row),row.birth_date?'Nascimento '+formatDate(row.birth_date):''].filter(Boolean).join(' · '):''
   $('personHistory').textContent=''
   memberForm.reset()
+  addressLookup++
+  $('cepStatus').textContent=''
+  const [address]=row&&!$('openSecretary').hidden
+    ? await allRows('person_addresses','?person_id=eq.'+encodeURIComponent(row.id))
+    : []
+  loadedCep=address?.cep||''
+  for(const key of addressKeys)field(memberForm,key).value=address?.[key]||''
+  const formatted=addressKeys.map(key=>address?.[key]).filter(Boolean).join(' · ')
+  $('personAddress').hidden=!formatted
+  $('personAddress').textContent=formatted?'Endereço — '+formatted:''
   const secretary=peopleMode==='secretary'
   memberForm.hidden=!secretary
   if(secretary){
@@ -1053,12 +1118,15 @@ memberForm.onsubmit=async event=>{
   button.disabled=true
   let saved=false
   try{
-    const id=await request('/rest/v1/rpc/pibrm_record_membership',{method:'POST',body:{
+    const id=await request('/rest/v1/rpc/pibrm_record_membership_address',{method:'POST',body:{
       person:selectedPerson?.id??null,expected_version:selectedPerson?.version??null,action,
       person_name:name,born:data.get('born')||null,category:data.get('category')||null,
       effective_on:data.get('effective')||null,
       justification:data.get('admission')||data.get('exitReason')||data.get('reason')||null,
-      minutes:data.get('minutes')||null
+      minutes:data.get('minutes')||null,
+      address:action==='admit'||action==='edit'
+        ? Object.fromEntries(addressKeys.map(key=>[key,key==='cep'?normalizeCep(data.get(key)||''):data.get(key)]))
+        : null
     }})
     saved=true
     $('personDetail').hidden=true
