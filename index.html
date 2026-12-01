@@ -188,13 +188,13 @@
 <div class="toolbar" id="ebdNewVisitorFields" hidden><label>Nome completo<input id="ebdNewVisitorName" maxlength="150"></label><button id="ebdRegisterVisitor" type="button">Cadastrar e marcar presença</button></div>
 <div class="scroll"><table><thead><tr><th>Visitante</th><th>Presente?</th><th>Trouxe Bíblia?</th><th></th></tr></thead><tbody id="ebdVisitors"></tbody></table></div>
 <div class="ebd-footer"><label>Oferta da sala (R$)<input name="offering" inputmode="decimal" required placeholder="0,00"></label>
-<button class="primary">Salvar chamada</button></div>
+<button class="primary">Salvar chamada</button><button type="button" id="ebdDeleteCall" hidden>Excluir chamada</button></div>
 </form></section>
 <section id="ebdReport" hidden><h3>Relatórios</h3>
 <form id="ebdReportForm"><label>Data<input name="date" type="date" required></label><button>Consultar</button></form>
 <div id="ebdReportBody" class="scroll"></div></section>
 <section id="ebdConfig" hidden><h3>Configuração</h3>
-<form id="ebdRoomForm"><label>Sala<select name="room"></select></label><label>Nome<input name="name" maxlength="100" required></label><button>Salvar sala</button></form>
+<form id="ebdRoomForm"><label>Sala<select name="room"></select></label><label>Nome<input name="name" maxlength="100" required></label><button>Salvar sala</button><button type="button" id="ebdDeleteRoom" hidden>Excluir sala</button></form>
 <div id="ebdRoomSettings" hidden>
 <h4>Matrículas</h4>
 <form id="ebdEnrollForm"><label>Buscar em Gente<input id="ebdStudentSearch" type="search"></label><label>Pessoa<select name="person" required></select></label><button>Matricular ou transferir</button></form>
@@ -1267,6 +1267,7 @@ $('ebdTabs').onclick=event=>{
 }
 
 function renderEbdMarks(){
+  $('ebdDeleteCall').hidden=ebdLevel!==3||ebdRoll.offering==null
   const check=(on,disabled=false)=>'<input type="checkbox" aria-label="Trouxe Bíblia?"'+(on?' checked':'')+(disabled?' disabled':'')+'>'
   $('ebdStudents').innerHTML=ebdRoll.students.map(p=>'<tr data-student="'+escape(p.id)+'"><td>'+escape(p.name)+
     '</td><td><select aria-label="Presença" required><option value="">Selecionar</option><option value="yes"'+
@@ -1401,6 +1402,7 @@ field($('ebdReportForm'),'date').onchange=()=>$('ebdReportBody').replaceChildren
 
 async function loadEbdConfiguration(){
   const room=field(ebdRoomForm,'room').value
+  $('ebdDeleteRoom').hidden=ebdLevel!==3||!room
   field(ebdRoomForm,'name').value=ebdData.rooms.find(item=>item.id===room)?.name||''
   $('ebdRoomSettings').hidden=true
   if(!room)return
@@ -1409,6 +1411,31 @@ async function loadEbdConfiguration(){
   $('ebdActiveStudents').innerHTML=data.students.length?'<ul>'+data.students.map(p=>'<li>'+escape(p.name)+' <button type="button" data-end="'+escape(p.id)+'">Encerrar matrícula</button></li>').join('')+'</ul>':'<p>Nenhum aluno matriculado.</p>'
   $('ebdTeachers').innerHTML=data.teachers.length?'<ul>'+data.teachers.map(email=>'<li>'+escape(email)+' <button type="button" data-revoke="'+escape(email)+'">Remover acesso</button></li>').join('')+'</ul>':'<p>Nenhuma conta atribuída à sala.</p>'
   $('ebdRoomSettings').hidden=false
+}
+$('ebdDeleteCall').onclick=()=>{
+  const roll=ebdRoll
+  if(!roll||ebdLevel!==3||busy)return
+  const name=ebdData.rooms.find(item=>item.id===roll.room)?.name
+  if(!confirm('Excluir a chamada de '+name+' em '+formatDate(roll.date)+'? A presença, as Bíblias e a oferta serão removidas do relatório.'))return
+  runEbd(async()=>{
+    await ebdCall('delete_call',{room:roll.room,date:roll.date})
+    if(ebdRoll===roll){ebdRoll=null;ebdMarks.hidden=true}
+    $('ebdReportBody').replaceChildren()
+    $('ebdMessage').textContent='Chamada excluída.'
+  })
+}
+$('ebdDeleteRoom').onclick=()=>{
+  const room=field(ebdRoomForm,'room').value
+  if(!room||ebdLevel!==3||busy)return
+  const name=ebdData.rooms.find(item=>item.id===room)?.name
+  if(!confirm('Excluir a sala '+name+'?'))return
+  runEbd(async()=>{
+    await ebdCall('delete_room',{room})
+    if(ebdRoll?.room===room){ebdRoll=null;ebdMarks.hidden=true}
+    await loadEbd()
+    await loadEbdConfiguration()
+    $('ebdMessage').textContent='Sala excluída.'
+  })
 }
 field(ebdRoomForm,'room').onchange=()=>runEbd(loadEbdConfiguration)
 ebdRoomForm.onsubmit=event=>{
