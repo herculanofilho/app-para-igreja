@@ -181,7 +181,7 @@
 <h3>Chamada</h3>
 <form id="ebdLoad"><label>Sala<select name="room" required></select></label><label>Data<input name="date" type="date" required></label><button>Abrir chamada</button></form>
 <form id="ebdMarks" hidden>
-<h4 id="ebdRollTitle"></h4>
+<h4 id="ebdRollTitle"></h4><div id="ebdAbsenceAlerts" role="status" hidden></div>
 <div class="scroll"><table><thead><tr><th>Matriculado</th><th>Presença</th><th>Trouxe Bíblia?</th></tr></thead><tbody id="ebdStudents"></tbody></table></div>
 <h4>Visitantes</h4><p>Marque a presença dos visitantes que vieram nesta aula.</p>
 <div class="toolbar"><label>Buscar em Gente<input id="ebdVisitorSearch" type="search"></label><label>Pessoa<select id="ebdVisitor"></select></label><button id="ebdAddVisitor" type="button">Adicionar visitante</button><button id="ebdNewVisitor" type="button">Cadastrar novo visitante</button></div>
@@ -1260,6 +1260,7 @@ $('openEbd').onclick=()=>runEbd(async()=>{
   showEbdTab('ebdRoll')
   $('modules').hidden=true
   $('ebdArea').hidden=false
+  if(!ebdData.rooms.length)$('ebdMessage').textContent=ebdLevel===2?'Nenhuma sala atribuída. Peça a um usuário de nível 3 para liberar sua sala.':'Crie uma sala em Configuração para começar.'
 })
 $('ebdTabs').onclick=event=>{
   const tab=event.target.dataset.ebdTab
@@ -1267,6 +1268,12 @@ $('ebdTabs').onclick=event=>{
 }
 
 function renderEbdMarks(){
+  const alerts=$('ebdAbsenceAlerts')
+  const absences=ebdRoll.absence_alerts||[]
+  alerts.hidden=!absences.length
+  alerts.innerHTML=absences.length?'<h4>3 faltas consecutivas</h4><ul>'+absences.map(item=>
+    '<li>'+escape(item.name)+' · '+item.dates.map(formatDate).join(', ')+' <button type="button" data-end-absences="'+escape(item.id)+'">Desmatricular da EBD</button></li>').join('')+'</ul>':''
+
   $('ebdDeleteCall').hidden=ebdLevel!==3||ebdRoll.offering==null
   const check=(on,disabled=false)=>'<input type="checkbox" aria-label="Trouxe Bíblia?"'+(on?' checked':'')+(disabled?' disabled':'')+'>'
   $('ebdStudents').innerHTML=ebdRoll.students.map(p=>'<tr data-student="'+escape(p.id)+'"><td>'+escape(p.name)+
@@ -1411,6 +1418,19 @@ async function loadEbdConfiguration(){
   $('ebdActiveStudents').innerHTML=data.students.length?'<ul>'+data.students.map(p=>'<li>'+escape(p.name)+' <button type="button" data-end="'+escape(p.id)+'">Encerrar matrícula</button></li>').join('')+'</ul>':'<p>Nenhum aluno matriculado.</p>'
   $('ebdTeachers').innerHTML=data.teachers.length?'<ul>'+data.teachers.map(email=>'<li>'+escape(email)+' <button type="button" data-revoke="'+escape(email)+'">Remover acesso</button></li>').join('')+'</ul>':'<p>Nenhuma conta atribuída à sala.</p>'
   $('ebdRoomSettings').hidden=false
+}
+$('ebdAbsenceAlerts').onclick=event=>{
+  const roll=ebdRoll
+  const item=roll?.absence_alerts?.find(alert=>alert.id===event.target.dataset.endAbsences)
+  if(!item||busy||!confirm('Desmatricular '+item.name+' da EBD? Quando voltar, registre a presença como visitante.'))return
+  runEbd(async()=>{
+    await ebdCall('end_for_absences',{room:roll.room,person:item.id,dates:item.dates})
+    if(ebdRoll!==roll)return
+    roll.absence_alerts=roll.absence_alerts.filter(alert=>alert.id!==item.id)
+    if(roll.offering==null&&roll.date>item.dates[2])roll.students=roll.students.filter(student=>student.id!==item.id)
+    renderEbdMarks()
+    $('ebdMessage').textContent='Matrícula encerrada. O histórico foi preservado.'
+  })
 }
 $('ebdDeleteCall').onclick=()=>{
   const roll=ebdRoll
