@@ -116,6 +116,7 @@
 <div class="toolbar"><span id="identity"></span><button id="logout">Sair</button></div>
 <section><h2>Módulos</h2><div class="module-grid">
 <button id="openPeople" hidden>Gente<small>Lista geral de pessoas da igreja</small></button>
+<button id="openEbd" hidden>EBD<small>Escola Bíblica Dominical</small></button>
 <button id="openSecretary" hidden>Secretaria<small>Gestão do quadro oficial de membros</small></button>
 <button id="openTreasury">Tesouraria<small>Lançamentos e relatórios financeiros</small></button>
 <button id="openUsers" hidden>Gestão de Usuários<small>Perfis e permissões de acesso</small></button>
@@ -161,6 +162,40 @@
 <div id="personHistory"></div>
 </section>
 </main>
+<main id="ebdArea" hidden>
+<button class="goModules">Voltar aos módulos</button>
+<section><h2>Escola Bíblica Dominical</h2>
+<div class="toolbar" id="ebdTabs">
+<button data-ebd-tab="ebdRoll" aria-pressed="true">Chamada</button>
+<button data-ebd-tab="ebdReport">Relatórios</button>
+<button id="ebdConfigTab" data-ebd-tab="ebdConfig" hidden>Configuração</button>
+</div><p id="ebdMessage" role="status"></p></section>
+<section id="ebdRoll">
+<h3>Chamada</h3>
+<form id="ebdLoad"><label>Sala<select name="room" required></select></label><label>Data<input name="date" type="date" required></label><button>Abrir chamada</button></form>
+<form id="ebdMarks" hidden>
+<h4 id="ebdRollTitle"></h4>
+<div class="scroll"><table><thead><tr><th>Matriculado</th><th>Presença</th><th>Trouxe Bíblia?</th></tr></thead><tbody id="ebdStudents"></tbody></table></div>
+<h4>Visitantes</h4>
+<div class="toolbar"><label>Buscar em Gente<input id="ebdVisitorSearch" type="search"></label><label>Pessoa<select id="ebdVisitor"></select></label><button id="ebdAddVisitor" type="button">Adicionar visitante</button></div>
+<div class="scroll"><table><thead><tr><th>Visitante</th><th>Trouxe Bíblia?</th><th></th></tr></thead><tbody id="ebdVisitors"></tbody></table></div>
+<p><label>Oferta da sala (R$)<input name="offering" inputmode="decimal" required placeholder="0,00"></label></p>
+<button class="primary">Salvar chamada</button>
+</form></section>
+<section id="ebdReport" hidden><h3>Relatórios</h3>
+<form id="ebdReportForm"><label>Data<input name="date" type="date" required></label><button>Consultar</button></form>
+<div id="ebdReportBody" class="scroll"></div></section>
+<section id="ebdConfig" hidden><h3>Configuração</h3>
+<form id="ebdRoomForm"><label>Sala<select name="room"></select></label><label>Nome<input name="name" maxlength="100" required></label><button>Salvar sala</button></form>
+<div id="ebdRoomSettings" hidden>
+<h4>Matrículas</h4>
+<form id="ebdEnrollForm"><label>Buscar em Gente<input id="ebdStudentSearch" type="search"></label><label>Pessoa<select name="person" required></select></label><button>Matricular ou transferir</button></form>
+<div id="ebdActiveStudents"></div>
+<h4>Acesso à chamada e aos relatórios da sala</h4>
+<form id="ebdTeacherForm"><label>E-mail da conta<input name="email" type="email" required></label><button>Conceder nível 2 nesta sala</button></form>
+<div id="ebdTeachers"></div>
+</div></section></main>
+
 <main id="userManagement" hidden>
 <button class="goModules">Voltar aos módulos</button>
 <section><h2>Gestão de Usuários</h2>
@@ -1147,7 +1182,206 @@ memberForm.onsubmit=async event=>{
   }finally{button.disabled=false;busy=false}
 }
 
+const ebdCall=(command,payload={})=>request('/rest/v1/rpc/pibrm_ebd',{method:'POST',body:{command,payload}})
+const ebdLoad=$('ebdLoad'), ebdMarks=$('ebdMarks'), ebdRoomForm=$('ebdRoomForm')
+const ebdEnrollForm=$('ebdEnrollForm'), ebdTeacherForm=$('ebdTeacherForm')
+let ebdLevel=0, ebdData={rooms:[],people:[]}, ebdRoll=null
+
+function clearEbd(){
+  $('ebdArea').hidden=true
+  $('ebdMarks').hidden=true
+  $('ebdRoomSettings').hidden=true
+  ebdData={rooms:[],people:[]}
+  ebdRoll=null
+  for(const id of ['ebdMessage','ebdReportBody','ebdStudents','ebdVisitors','ebdActiveStudents','ebdTeachers'])$(id).textContent=''
+  for(const form of [ebdLoad,ebdMarks,ebdRoomForm,ebdEnrollForm,ebdTeacherForm,$('ebdReportForm')])form.reset()
+  for(const id of ['ebdVisitorSearch','ebdStudentSearch'])$(id).value=''
+  $('ebdVisitor').replaceChildren()
+  field(ebdEnrollForm,'person').replaceChildren()
+  field(ebdLoad,'room').replaceChildren()
+  field(ebdRoomForm,'room').replaceChildren()
+}
+
+function showEbdTab(tab){
+  for(const id of ['ebdRoll','ebdReport','ebdConfig'])$(id).hidden=id!==tab
+  for(const button of $('ebdTabs').querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.ebdTab===tab))
+  $('ebdMessage').textContent=''
+}
+
+async function runEbd(task){
+  if(busy)return
+  busy=true
+  try{await task()}
+  catch(error){
+    if(error.status===401){logout('Sessão expirada. Entre novamente.');return}
+    const message=error.message.includes('pibrm_ebd_marks_pkey')?'A pessoa já consta em outra sala nesta data. Confira a outra chamada.':error.message
+    $( $('ebdArea').hidden?'moduleMessage':'ebdMessage').textContent=message
+  }finally{busy=false}
+}
+
+function ebdOptions(select,items,first){
+  const selected=select.value
+  select.innerHTML='<option value="">'+escape(first)+'</option>'+items.map(item=>'<option value="'+escape(item.id)+'">'+escape(item.name)+'</option>').join('')
+  if(items.some(item=>item.id===selected))select.value=selected
+}
+
+async function loadEbd(){
+  ebdData=await ebdCall('load')
+  ebdOptions(field(ebdLoad,'room'),ebdData.rooms,'Selecione a sala')
+  ebdOptions(field(ebdRoomForm,'room'),ebdData.rooms,'Nova sala')
+  ebdPeopleOptions()
+}
+
+function ebdPeopleOptions(){
+  const filter=(search)=>ebdData.people.filter(p=>normalizeName(p.name).includes(normalizeName($(search).value)))
+  const used=new Set([...(ebdRoll?.students||[]),...(ebdRoll?.visitors||[])].map(p=>p.id))
+  ebdOptions($('ebdVisitor'),filter('ebdVisitorSearch').filter(p=>!used.has(p.id)),'Selecione em Gente')
+  ebdOptions(field(ebdEnrollForm,'person'),filter('ebdStudentSearch'),'Selecione em Gente')
+}
+$('ebdStudentSearch').oninput=ebdPeopleOptions
+$('ebdVisitorSearch').oninput=ebdPeopleOptions
+
+$('openEbd').onclick=()=>runEbd(async()=>{
+  clearEbd()
+  await loadEbd()
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Fortaleza'}).format(new Date())
+  field(ebdLoad,'date').value=field($('ebdReportForm'),'date').value=today
+  $('ebdConfigTab').hidden=ebdLevel!==3
+  showEbdTab('ebdRoll')
+  $('modules').hidden=true
+  $('ebdArea').hidden=false
+})
+$('ebdTabs').onclick=event=>{
+  const tab=event.target.dataset.ebdTab
+  if(!busy&&tab&&(tab!=='ebdConfig'||ebdLevel===3))showEbdTab(tab)
+}
+
+function renderEbdMarks(){
+  const check=(on,disabled=false)=>'<input type="checkbox" aria-label="Trouxe Bíblia?"'+(on?' checked':'')+(disabled?' disabled':'')+'>'
+  $('ebdStudents').innerHTML=ebdRoll.students.map(p=>'<tr data-student="'+escape(p.id)+'"><td>'+escape(p.name)+
+    '</td><td><select aria-label="Presença" required><option value="">Selecionar</option><option value="yes"'+
+    (p.present===true?' selected':'')+'>Presente</option><option value="no"'+(p.present===false?' selected':'')+'>Ausente</option></select></td><td>'+
+    check(p.bible,p.present!==true)+'</td></tr>').join('')
+  $('ebdVisitors').innerHTML=ebdRoll.visitors.map(p=>'<tr data-visitor="'+escape(p.id)+'"><td>'+escape(p.name)+'</td><td>'+
+    check(p.bible)+'</td><td><button type="button" data-remove-visitor="'+escape(p.id)+'">Remover</button></td></tr>').join('')
+  ebdPeopleOptions()
+}
+
+for(const name of ['room','date'])field(ebdLoad,name).onchange=()=>{$('ebdMarks').hidden=true;ebdRoll=null}
+ebdLoad.onsubmit=event=>{
+  event.preventDefault()
+  runEbd(async()=>{
+    $('ebdMarks').hidden=true
+    const room=field(ebdLoad,'room').value,date=field(ebdLoad,'date').value
+    const data=await ebdCall('roll',{room,date})
+    if(room!==field(ebdLoad,'room').value||date!==field(ebdLoad,'date').value)return
+    ebdRoll={room,date,...data}
+    $('ebdRollTitle').textContent=ebdData.rooms.find(item=>item.id===room)?.name+' · '+formatDate(date)
+    field(ebdMarks,'offering').value=data.offering==null?'':decimal(Number(data.offering))
+    renderEbdMarks()
+    $('ebdMarks').hidden=false
+    $('ebdMessage').textContent=''
+  })
+}
+$('ebdStudents').onchange=event=>{
+  const row=event.target.closest('[data-student]')
+  const person=ebdRoll.students.find(p=>p.id===row.dataset.student)
+  const value=row.querySelector('select').value
+  const bible=row.querySelector('input')
+  bible.disabled=value!=='yes'
+  if(bible.disabled)bible.checked=false
+  person.present=value===''?null:value==='yes'
+  person.bible=bible.checked
+}
+$('ebdVisitors').onchange=event=>{
+  const person=ebdRoll.visitors.find(p=>p.id===event.target.closest('[data-visitor]').dataset.visitor)
+  person.bible=event.target.checked
+}
+$('ebdVisitors').onclick=event=>{
+  if(busy||!event.target.dataset.removeVisitor)return
+  ebdRoll.visitors=ebdRoll.visitors.filter(p=>p.id!==event.target.dataset.removeVisitor)
+  renderEbdMarks()
+}
+$('ebdAddVisitor').onclick=()=>{
+  if(busy||!ebdRoll)return
+  const person=ebdData.people.find(p=>p.id===$('ebdVisitor').value)
+  if(!person)return
+  ebdRoll.visitors.push({...person,bible:false})
+  renderEbdMarks()
+}
+ebdMarks.onsubmit=event=>{
+  event.preventDefault()
+  if(!ebdRoll)return
+  const amount=parseCents(field(ebdMarks,'offering').value)
+  if(!Number.isSafeInteger(amount)||amount<0){$('ebdMessage').textContent='Informe uma oferta válida, incluindo R$ 0,00 quando não houve oferta.';return}
+  runEbd(async()=>{
+    const {room,date,students,visitors}=ebdRoll
+    const marks=students.map(p=>({id:p.id,visitor:false,present:p.present,bible:p.present&&p.bible}))
+      .concat(visitors.map(p=>({id:p.id,visitor:true,present:true,bible:p.bible})))
+    const count=await ebdCall('save',{room,date,offering:amount,marks})
+    $('ebdMessage').textContent=count?'Chamada salva. '+count+' matrícula(s) automática(s) a partir da próxima aula.':'Chamada salva.'
+  })
+}
+$('ebdReportForm').onsubmit=event=>{
+  event.preventDefault()
+  const date=field(event.currentTarget,'date').value
+  runEbd(async()=>{
+    $('ebdReportBody').textContent=''
+    const rows=await ebdCall('report',{date})
+    if(field($('ebdReportForm'),'date').value!==date)return
+    const fields=['enrolled','present','absent','visitors','offering_cents','bibles']
+    const total=Object.fromEntries(fields.map(key=>[key,rows.reduce((sum,row)=>sum+Number(row[key]),0)]))
+    const cells=row=>fields.map(key=>'<td>'+(key==='offering_cents'?money(row[key]):Number(row[key]))+'</td>').join('')
+    $('ebdReportBody').innerHTML=rows.length?'<p>'+escape(formatDate(date))+'</p><table><thead><tr><th>Sala</th><th>Matriculados</th><th>Presentes</th><th>Ausentes</th><th>Visitantes</th><th>Oferta</th><th>Bíblias</th></tr></thead><tbody>'+
+      rows.map(row=>'<tr><td>'+escape(row.name)+'</td>'+cells(row)+'</tr>').join('')+
+      '<tr class="total"><th>Total das salas exibidas</th>'+cells(total)+'</tr></tbody></table>':'<p>Nenhuma chamada salva para esta data.</p>'
+    $('ebdMessage').textContent=''
+  })
+}
+field($('ebdReportForm'),'date').onchange=()=>$('ebdReportBody').replaceChildren()
+
+async function loadEbdConfiguration(){
+  const room=field(ebdRoomForm,'room').value
+  field(ebdRoomForm,'name').value=ebdData.rooms.find(item=>item.id===room)?.name||''
+  $('ebdRoomSettings').hidden=true
+  if(!room)return
+  const data=await ebdCall('configuration',{room})
+  if(field(ebdRoomForm,'room').value!==room)return
+  $('ebdActiveStudents').innerHTML=data.students.length?'<ul>'+data.students.map(p=>'<li>'+escape(p.name)+' <button type="button" data-end="'+escape(p.id)+'">Encerrar matrícula</button></li>').join('')+'</ul>':'<p>Nenhum aluno matriculado.</p>'
+  $('ebdTeachers').innerHTML=data.teachers.length?'<ul>'+data.teachers.map(email=>'<li>'+escape(email)+' <button type="button" data-revoke="'+escape(email)+'">Remover acesso</button></li>').join('')+'</ul>':'<p>Nenhuma conta atribuída à sala.</p>'
+  $('ebdRoomSettings').hidden=false
+}
+field(ebdRoomForm,'room').onchange=()=>runEbd(loadEbdConfiguration)
+ebdRoomForm.onsubmit=event=>{
+  event.preventDefault()
+  const data=new FormData(ebdRoomForm)
+  runEbd(async()=>{await ebdCall('room',Object.fromEntries(data));await loadEbd();await loadEbdConfiguration();$('ebdMessage').textContent='Sala salva.'})
+}
+function changeEbdConfiguration(command,details,message){
+  const room=field(ebdRoomForm,'room').value
+  return runEbd(async()=>{await ebdCall(command,{room,...details});await loadEbdConfiguration();$('ebdMessage').textContent=message})
+}
+ebdEnrollForm.onsubmit=event=>{
+  event.preventDefault()
+  changeEbdConfiguration('enroll',{person:field(ebdEnrollForm,'person').value},'Matrícula registrada.')
+}
+ebdTeacherForm.onsubmit=event=>{
+  event.preventDefault()
+  changeEbdConfiguration('teacher',{email:field(ebdTeacherForm,'email').value},'Acesso concedido.')
+}
+$('ebdActiveStudents').onclick=event=>{
+  const person=event.target.dataset.end
+  if(person&&confirm('Encerrar a matrícula neste grupo?'))changeEbdConfiguration('end',{person},'Matrícula encerrada.')
+}
+$('ebdTeachers').onclick=event=>{
+  const email=event.target.dataset.revoke
+  if(email&&confirm('Remover o acesso desta conta à sala?'))changeEbdConfiguration('remove_teacher',{email},'Acesso removido.')
+}
+
+
 function logout(message='') {
+  ebdLevel=0
+  clearEbd()
   account=token=monthly=null
   cashboxes=[]
   selectedBox=null
@@ -1175,6 +1409,7 @@ function logout(message='') {
 $('logout').onclick=()=>{ if(!busy)logout() }
 document.querySelectorAll('.goModules').forEach(button=>button.onclick=()=>{
   if(busy)return
+  clearEbd()
   $('workspace').hidden=$('userManagement').hidden=true
   clearPeople()
   $('modules').hidden=false
@@ -1361,6 +1596,8 @@ $('login').onsubmit=async event=>{
       .catch(error=>{if(error.status===404)return 0;throw error})
     $('openPeople').hidden=permission<1
     $('openSecretary').hidden=permission!==2
+    ebdLevel=Number(await ebdCall('access').catch(error=>{if(error.status===404)return 0;throw error}))
+    $('openEbd').hidden=ebdLevel===0
     $('access').hidden=true
     $('modules').hidden=false
   }catch(error){
