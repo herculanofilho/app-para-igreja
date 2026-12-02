@@ -240,7 +240,7 @@
 <button type="button" id="ebdCancelEnd" hidden>Cancelar</button>
 </div>
 <h4>Acesso à chamada e aos relatórios da sala</h4>
-<form id="ebdTeacherForm"><label>Buscar usuário<input id="ebdTeacherSearch" type="search"></label><label>Usuário de nível 2 ou 3<select name="user_id" required></select></label><button>Conceder acesso à sala</button></form>
+<form id="ebdTeacherForm"><label>Buscar usuário<input id="ebdTeacherSearch" type="search"></label><label>Usuário de nível 2<select name="user_id" required></select></label><button>Conceder acesso à sala</button></form>
 <div id="ebdTeachers"></div>
 </div></section></main>
 
@@ -1377,7 +1377,9 @@ ebdLoad.onsubmit=event=>{
     const room=field(ebdLoad,'room').value,date=field(ebdLoad,'date').value
     const data=await ebdCall('roll',{room,date})
     if(room!==field(ebdLoad,'room').value||date!==field(ebdLoad,'date').value)return
-    ebdRoll={room,date,...data,visitors:data.visitors.map(p=>({...p,present:p.present??true}))}
+    ebdRoll={room,date,...data,
+      students:data.students.map(student=>({...student,present:student.present??true})),
+      visitors:data.visitors.map(p=>({...p,present:p.present??true}))}
     $('ebdNewVisitorFields').hidden=true
     $('ebdRollTitle').textContent=ebdData.rooms.find(item=>item.id===room)?.name+' · '+formatDate(date)
     field(ebdMarks,'offering').value=data.offering==null?'':decimal(Number(data.offering))
