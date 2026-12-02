@@ -1344,7 +1344,14 @@ $('ebdVisitorSearch').oninput=ebdPeopleOptions
 
 $('openEbd').onclick=()=>runEbd(async()=>{
   clearEbd()
-  if(ebdLevel>=2)await loadEbd()
+  ebdLevel=Number(await ebdCall('access'))
+  if(ebdLevel>=2){
+    try{await loadEbd()}
+    catch(error){
+      if(error.status!==403)throw error
+      ebdLevel=0
+    }
+  }
   for(const tab of ['ebdRoll','ebdReport'])$('ebdTabs').querySelector('[data-ebd-tab='+tab+']').hidden=ebdLevel<2
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Fortaleza'}).format(new Date())
   field(ebdLoad,'date').value=field($('ebdReportForm'),'date').value=today
