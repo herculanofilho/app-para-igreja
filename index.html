@@ -155,16 +155,21 @@
 <button id="openPeople" hidden>Gente<small>Lista geral de pessoas da igreja</small></button>
 <button id="openEbd" hidden>EBD<small>Escola Bíblica Dominical</small></button>
 <button id="openSecretary" hidden>Secretaria<small>Gestão do quadro oficial de membros</small></button>
-<button id="openTreasury">Tesouraria<small>Lançamentos e relatórios financeiros</small></button>
+<button id="openTreasury" hidden>Tesouraria<small>Lançamentos e relatórios financeiros</small></button>
 <button id="openUsers" hidden>Gestão de Usuários<small>Perfis e permissões de acesso</small></button>
 </div><p id="moduleMessage" role="status"></p></section></main>
 <main id="peopleArea" hidden>
 <button class="goModules">Voltar aos módulos</button>
 <section>
 <h2 id="peopleTitle">Gente</h2>
+<details data-module-access="secretary" hidden>
+<summary>Acessos à Secretaria</summary>
+<form><label>Usuário<select name="user" required></select></label><button>Conceder acesso</button></form>
+<p role="status"></p><ul></ul>
+</details>
 <div class="toolbar">
 <label>Buscar por nome<input id="peopleSearch" type="search"></label>
-<label>Vínculo<select id="peopleFilter"></select></label>
+<label id="peopleFilterLabel" hidden>Vínculo<select id="peopleFilter"></select></label>
 <button id="newMember" type="button" class="primary" hidden>Cadastrar membro</button>
 </div>
 <p id="peopleMessage" role="status"></p>
@@ -235,7 +240,7 @@
 <button type="button" id="ebdCancelEnd" hidden>Cancelar</button>
 </div>
 <h4>Acesso à chamada e aos relatórios da sala</h4>
-<form id="ebdTeacherForm"><label>Buscar usuário<input id="ebdTeacherSearch" type="search"></label><label>Usuário de nível 2<select name="user_id" required></select></label><button>Conceder acesso à sala</button></form>
+<form id="ebdTeacherForm"><label>Buscar usuário<input id="ebdTeacherSearch" type="search"></label><label>Usuário de nível 2 ou 3<select name="user_id" required></select></label><button>Conceder acesso à sala</button></form>
 <div id="ebdTeachers"></div>
 </div></section></main>
 
@@ -274,6 +279,11 @@
 </form>
 <div class="scroll" id="entries"></div></section>
 <section id="settings" hidden><h2>Configurações</h2>
+<details data-module-access="treasury" hidden>
+<summary>Acessos à Tesouraria</summary>
+<form><label>Usuário<select name="user" required></select></label><button>Conceder acesso</button></form>
+<p role="status"></p><ul></ul>
+</details>
 <div class="settings-group"><h3>Saldo inicial da tesouraria</h3><form id="config">
 <label>Mês do saldo inicial<input type="month" name="start" required></label>
 <label>Saldo inicial (R$)<input name="opening" inputmode="decimal" required></label>
@@ -1073,7 +1083,7 @@ function personLabel(row){
 const normalizeName = name => name.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim()
 
 function renderPeople(){
-  const filter=$('peopleFilter').value
+  const filter=peopleMode==='secretary'?$('peopleFilter').value:''
   const search=normalizeName($('peopleSearch').value)
   const rows=peopleRows.filter(row=>{
     const matches=filter==='members' ? ['voter','inactive'].includes(row.relationship) : !filter||filter===row.relationship
@@ -1084,7 +1094,7 @@ function renderPeople(){
     if(!opened)selectedPerson=null
     $('peopleList').innerHTML=rows.length?'<p>'+rows.length+' pessoa(s)</p><ul class="people-names">'+rows.map(row=>{
       const expanded=opened?.id===row.id
-      const details=expanded?'<div class="people-inline" id="people-inline-'+escape(row.id)+'"><p>Vínculo: '+escape(personLabel(row))+'</p>'+
+      const details=expanded?'<div class="people-inline" id="people-inline-'+escape(row.id)+'">'+
         (row.birth_date?'<p>Nascimento: '+escape(formatDate(row.birth_date))+'</p>':'')+'</div>':''
       return '<li><button type="button" data-person="'+escape(row.id)+'" aria-expanded="'+expanded+'"'+
         (expanded?' aria-controls="people-inline-'+escape(row.id)+'"':'')+'>'+escape(row.full_name)+'</button>'+details+'</li>'
@@ -1112,6 +1122,8 @@ async function openPeople(mode){
     const secretary=mode==='secretary'
     $('peopleTitle').textContent=secretary?'Secretaria › Membros':'Gente'
     $('newMember').hidden=!secretary
+    document.querySelector('[data-module-access=secretary]').hidden=!(secretary&&admin())
+    $('peopleFilterLabel').hidden=!secretary
     $('peopleSearch').value=''
     $('peopleFilter').innerHTML=(secretary?'<option value="members">Quadro oficial</option>':'')+
       '<option value="">Todas as pessoas</option>'+Object.entries(relationshipNames).map(([value,label])=>
@@ -1584,7 +1596,43 @@ $('ebdTeachers').onclick=event=>{
 
 
 
+for(const panel of document.querySelectorAll('[data-module-access]')){
+  const form=panel.querySelector('form')
+  const list=panel.querySelector('ul')
+  const status=panel.querySelector('[role=status]')
+  const loadAccess=async (user,allow)=>{
+    if(!admin()||busy)return
+    busy=true
+    status.textContent='Carregando acessos…'
+    try{
+      const users=await request('/rest/v1/rpc/pibrm_manage_module_access',{method:'POST',body:{
+        target_module:panel.dataset.moduleAccess,target_user:user??null,allow_access:allow??null}})
+      const eligible=users.filter(item=>item.eligible&&!item.granted)
+      field(form,'user').innerHTML='<option value="">'+(eligible.length?'Selecione um usuário':'Nenhum usuário disponível')+'</option>'+
+        eligible.map(item=>'<option value="'+escape(item.id)+'">'+escape(item.name+' · '+item.email)+'</option>').join('')
+      form.querySelector('button').disabled=!eligible.length
+      list.innerHTML=users.filter(item=>item.granted).map(item=>'<li>'+escape(item.name+' · '+item.email)+
+        ' <button type="button" data-revoke-module="'+escape(item.id)+'">Remover acesso</button></li>').join('')
+      status.textContent=user?(allow?'Acesso concedido.':'Acesso removido.'):(list.children.length?'':'Nenhuma conta associada.')
+    }catch(error){status.textContent=error.message}
+    finally{busy=false}
+  }
+  panel.ontoggle=()=>{if(panel.open)loadAccess()}
+  form.onsubmit=event=>{
+    event.preventDefault()
+    if(field(form,'user').value)loadAccess(field(form,'user').value,true)
+  }
+  list.onclick=event=>{if(event.target.dataset.revokeModule)loadAccess(event.target.dataset.revokeModule,false)}
+}
+
 function logout(message='') {
+  for(const panel of document.querySelectorAll('[data-module-access]')){
+    panel.open=false
+    panel.hidden=true
+    panel.querySelector('ul').replaceChildren()
+    panel.querySelector('[role=status]').textContent=''
+    panel.querySelector('select').replaceChildren()
+  }
   ebdLevel=0
   clearEbd()
   account=token=monthly=null
@@ -1797,11 +1845,12 @@ $('login').onsubmit=async event=>{
     $('donorForm').hidden=!staff()
     $('identity').textContent=account.display_name
     $('openUsers').hidden=account.manages_users!==true
-    const permission=await request('/rest/v1/rpc/pibrm_people_permissions',{method:'POST',body:{}})
-      .catch(error=>{if(error.status===404)return 0;throw error})
-    $('openPeople').hidden=permission<1
-    $('openSecretary').hidden=permission!==2
-    ebdLevel=Number(await ebdCall('access').catch(error=>{if(error.status===404)return 0;throw error}))
+    const permissions=await request('/rest/v1/rpc/pibrm_module_permissions',{method:'POST',body:{}})
+    $('openPeople').hidden=permissions.people<1
+    $('openSecretary').hidden=permissions.people!==2
+    $('openTreasury').hidden=!permissions.treasury
+    document.querySelector('[data-module-access=treasury]').hidden=!admin()
+    ebdLevel=Number(permissions.ebd)
     $('openEbd').hidden=ebdLevel===0
     $('access').hidden=true
     $('modules').hidden=false
