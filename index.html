@@ -153,6 +153,7 @@
 <div class="toolbar"><span id="identity"></span><button id="logout">Sair</button></div>
 <section><h2>Módulos</h2><div class="module-grid">
 <button id="openPeople" hidden>Gente<small>Lista geral de pessoas da igreja</small></button>
+<button id="openEbdAbsences" type="button">EBD · Minhas faltas</button>
 <button id="openEbd" hidden>EBD<small>Escola Bíblica Dominical</small></button>
 <button id="openSecretary" hidden>Secretaria<small>Gestão do quadro oficial de membros</small></button>
 <button id="openTreasury" hidden>Tesouraria<small>Lançamentos e relatórios financeiros</small></button>
@@ -204,11 +205,21 @@
 <div id="personHistory"></div>
 </section>
 </main>
+<main id="ebdAbsenceArea" hidden>
+<button class="goModules">Voltar aos módulos</button>
+<section><h2>Minhas faltas na EBD</h2><div id="ebdMyAbsences"></div></section>
+<section id="ebdReviewSection" hidden><h2>Justificativas pendentes</h2><div id="ebdPendingAbsences"></div></section>
+<section id="ebdLinkSection" hidden><h2>Vincular conta à ficha</h2>
+<form id="ebdAccountLink"><label>Conta<select name="user" required></select></label>
+<label>Pessoa em Gente<select name="person"></select></label><button>Salvar vínculo</button></form></section>
+<p id="ebdJustifyStatus" role="status"></p>
+</main>
 <main id="ebdArea" hidden>
 <button class="goModules">Voltar aos módulos</button>
 <section><h2>Escola Bíblica Dominical</h2>
 <div class="toolbar" id="ebdTabs">
 <button data-ebd-tab="ebdRoll" aria-pressed="true">Chamada</button>
+<button type="button" id="openEbdReviews">Justificativas</button>
 <button data-ebd-tab="ebdReport">Relatórios</button>
 <button id="ebdConfigTab" data-ebd-tab="ebdConfig" hidden>Configuração</button>
 </div><p id="ebdMessage" role="status"></p></section>
@@ -1360,7 +1371,7 @@ function renderEbdMarks(){
   const check=(on,disabled=false)=>'<input type="checkbox" aria-label="Trouxe Bíblia?"'+(on?' checked':'')+(disabled?' disabled':'')+'>'
   $('ebdStudents').innerHTML=ebdRoll.students.map(p=>'<tr data-student="'+escape(p.id)+'"><td>'+escape(p.name)+
     '</td><td><select aria-label="Presença" required><option value="">Selecionar</option><option value="yes"'+
-    (p.present===true?' selected':'')+'>Presente</option><option value="no"'+(p.present===false?' selected':'')+'>Ausente</option></select></td><td>'+
+    (p.present===true?' selected':'')+'>Presente</option><option value="no"'+(p.present===false?' selected':'')+'>'+(p.justified?'Falta justificada':'Ausente')+'</option></select></td><td>'+
     check(p.bible,p.present!==true)+'</td></tr>').join('')
   $('ebdVisitors').innerHTML=ebdRoll.visitors.map(p=>'<tr data-visitor="'+escape(p.id)+'"><td>'+escape(p.name)+'</td><td>'+
     '<input type="checkbox" data-visitor-presence aria-label="Presente?"'+(p.present?' checked':'')+'></td><td>'+
@@ -1480,10 +1491,10 @@ $('ebdReportForm').onsubmit=event=>{
     $('ebdReportBody').textContent=''
     const rows=await ebdCall('report',{date})
     if(field($('ebdReportForm'),'date').value!==date)return
-    const fields=['enrolled','present','absent','visitors','offering_cents','bibles']
+    const fields=['enrolled','present','absent','justified','visitors','offering_cents','bibles']
     const total=Object.fromEntries(fields.map(key=>[key,rows.reduce((sum,row)=>sum+Number(row[key]),0)]))
     const cells=row=>fields.map(key=>'<td>'+(key==='offering_cents'?money(row[key]):Number(row[key]))+'</td>').join('')
-    $('ebdReportBody').innerHTML=rows.length?'<p>'+escape(formatDate(date))+'</p><table><thead><tr><th>Sala</th><th>Matriculados</th><th>Presentes</th><th>Ausentes</th><th>Visitantes</th><th>Oferta</th><th>Bíblias</th></tr></thead><tbody>'+
+    $('ebdReportBody').innerHTML=rows.length?'<p>'+escape(formatDate(date))+'</p><table><thead><tr><th>Sala</th><th>Matriculados</th><th>Presentes</th><th>Ausentes</th><th>Faltas justificadas (das ausências)</th><th>Visitantes</th><th>Oferta</th><th>Bíblias</th></tr></thead><tbody>'+
       rows.map(row=>'<tr><td>'+escape(row.name)+'</td>'+cells(row)+'</tr>').join('')+
       '<tr class="total"><th>Total das salas exibidas</th>'+cells(total)+'</tr></tbody></table>':'<p>Nenhuma chamada salva para esta data.</p>'
     $('ebdMessage').textContent=''
@@ -1627,7 +1638,85 @@ for(const panel of document.querySelectorAll('[data-module-access]')){
   list.onclick=event=>{if(event.target.dataset.revokeModule)loadAccess(event.target.dataset.revokeModule,false)}
 }
 
+const ebdJustify=(action,data={})=>request('/rest/v1/rpc/pibrm_ebd_justify',{method:'POST',body:{action,data}})
+const ebdAccountLink=$('ebdAccountLink')
+const absenceStatus={pending:'Em análise',approved:'Falta justificada',rejected:'Justificativa recusada'}
+let ebdLinkedAccounts=[]
+function clearEbdJustifications(){
+  $('ebdAbsenceArea').hidden=true
+  for(const id of ['ebdMyAbsences','ebdPendingAbsences','ebdJustifyStatus'])$(id).replaceChildren()
+  for(const name of ['user','person'])field(ebdAccountLink,name).replaceChildren()
+  ebdLinkedAccounts=[]
+}
+function showEbdLinkedPerson(){
+  const selected=ebdLinkedAccounts.find(user=>user.id===field(ebdAccountLink,'user').value)
+  field(ebdAccountLink,'person').value=selected?.person||''
+}
+field(ebdAccountLink,'user').onchange=showEbdLinkedPerson
+async function loadEbdJustifications(){
+  const [mine,pending,links]=await Promise.all([
+    ebdJustify('mine'),ebdLevel>=2?ebdJustify('pending'):[],admin()?ebdJustify('accounts'):null
+  ])
+  $('ebdMyAbsences').innerHTML=!mine.linked?'<p>Peça ao administrador para vincular sua conta à sua ficha em Gente.</p>':
+    !mine.rows.length?'<p>Nenhuma falta registrada.</p>':mine.rows.map(row=>
+      '<article><h3>'+escape(row.name)+' · '+escape(formatDate(row.date))+'</h3>'+
+      (row.status?'<p>'+absenceStatus[row.status]+'</p>':'')+
+      (!row.status||row.status==='pending'?'<form data-room="'+escape(row.room)+'" data-date="'+escape(row.date)+'">'+
+        '<label>Justificativa<textarea name="reason" maxlength="1000" required>'+escape(row.reason||'')+'</textarea></label>'+
+        '<button>Enviar justificativa</button></form>':'<p>'+escape(row.reason||'')+'</p>')+'</article>').join('')
+  $('ebdReviewSection').hidden=ebdLevel<2
+  $('ebdPendingAbsences').innerHTML=pending.length?pending.map(row=>
+    '<article data-room="'+escape(row.room)+'" data-date="'+escape(row.date)+'" data-person="'+escape(row.person)+'">'+
+    '<h3>'+escape(row.name)+' · '+escape(row.class)+' · '+escape(formatDate(row.date))+'</h3><p>'+escape(row.reason)+'</p>'+
+    '<div class="toolbar"><button type="button" data-decision="approved">Aprovar</button>'+
+    '<button type="button" data-decision="rejected">Recusar</button></div></article>').join(''):'<p>Nenhuma justificativa pendente.</p>'
+  $('ebdLinkSection').hidden=!links
+  if(links){
+    const selected=field(ebdAccountLink,'user').value
+    ebdLinkedAccounts=links.accounts
+    ebdOptions(field(ebdAccountLink,'user'),links.accounts.map(item=>({...item,name:item.name+' · '+item.email})),'Selecione uma conta')
+    field(ebdAccountLink,'user').value=selected
+    ebdOptions(field(ebdAccountLink,'person'),links.people,'Sem vínculo')
+    showEbdLinkedPerson()
+  }
+}
+async function runEbdJustification(task,message=''){
+  if(busy)return
+  busy=true
+  const status=$('ebdJustifyStatus')
+  status.textContent='Carregando…'
+  try{
+    await task()
+    await loadEbdJustifications()
+    status.textContent=message
+  }catch(error){status.textContent=error.message}
+  finally{busy=false}
+}
+$('openEbdAbsences').onclick=$('openEbdReviews').onclick=()=>{
+  if(busy)return
+  $('modules').hidden=true
+  clearEbd()
+  $('ebdAbsenceArea').hidden=false
+  runEbdJustification(async()=>{})
+}
+$('ebdMyAbsences').onsubmit=event=>{
+  event.preventDefault()
+  const form=event.target
+  runEbdJustification(()=>ebdJustify('submit',{...form.dataset,reason:field(form,'reason').value.trim()}),'Justificativa enviada.')
+}
+$('ebdPendingAbsences').onclick=event=>{
+  const button=event.target.closest('[data-decision]')
+  if(!button)return
+  const row=button.closest('article')
+  runEbdJustification(()=>ebdJustify('review',{...row.dataset,status:button.dataset.decision}),'Decisão registrada.')
+}
+ebdAccountLink.onsubmit=event=>{
+  event.preventDefault()
+  runEbdJustification(()=>ebdJustify('link',{user:field(ebdAccountLink,'user').value,person:field(ebdAccountLink,'person').value}),'Vínculo salvo.')
+}
+
 function logout(message='') {
+  clearEbdJustifications()
   for(const panel of document.querySelectorAll('[data-module-access]')){
     panel.open=false
     panel.hidden=true
@@ -1664,6 +1753,7 @@ function logout(message='') {
 $('logout').onclick=()=>{ if(!busy)logout() }
 document.querySelectorAll('.goModules').forEach(button=>button.onclick=()=>{
   if(busy)return
+  clearEbdJustifications()
   clearEbd()
   $('workspace').hidden=$('userManagement').hidden=true
   clearPeople()
