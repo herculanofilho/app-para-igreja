@@ -162,11 +162,6 @@
 <button class="goModules">Voltar aos módulos</button>
 <section>
 <h2 id="peopleTitle">Gente</h2>
-<details data-module-access="secretary" hidden>
-<summary>Acessos à Secretaria</summary>
-<form><label>Usuário<select name="user" required></select></label><button>Conceder acesso</button></form>
-<p role="status"></p><ul></ul>
-</details>
 <div class="toolbar">
 <label>Buscar por nome<input id="peopleSearch" type="search"></label>
 <label id="peopleFilterLabel" hidden>Vínculo<select id="peopleFilter"></select></label>
@@ -246,7 +241,7 @@
 <button type="button" id="ebdCancelEnd" hidden>Cancelar</button>
 </div>
 <h4>Acesso à chamada e aos relatórios da sala</h4>
-<form id="ebdTeacherForm"><label>Buscar usuário<input id="ebdTeacherSearch" type="search"></label><label>Usuário de nível 2<select name="user_id" required></select></label><button>Conceder acesso à sala</button></form>
+<form id="ebdTeacherForm"><label>Buscar usuário<input id="ebdTeacherSearch" type="search"></label><label>Professor<select name="user_id" required></select></label><button>Conceder acesso à sala</button></form>
 <div id="ebdTeachers"></div>
 </div></section></main>
 
@@ -256,13 +251,26 @@
 <form id="userForm">
 <label>Nome<input name="person" maxlength="100" required></label>
 <label>E-mail da conta<input name="email" type="email" required></label>
-<label>Nível de acesso à Tesouraria<select name="role"><option value="viewer">Nível 1 — Relatórios</option><option value="treasurer">Nível 2 — Lançamentos e relatórios</option><option value="admin">Nível 3 — Configurações e operação completa</option></select></label>
+<label>Perfil geral<select name="role"><option value="viewer">Conta comum</option><option value="admin">Administrador</option></select></label>
 <label>Acesso à Gestão de Usuários<select name="manage"><option value="no">Não</option><option value="yes">Sim</option></select></label>
 <label>Acesso<select name="active"><option value="yes">Ativo</option><option value="no">Desativado</option></select></label>
 <button class="primary" value="invite">Convidar usuário</button>
 <button value="save">Salvar acesso</button></form>
 <p><small>Convide uma pessoa nova ou salve alterações no acesso de uma conta existente.</small></p>
 <p id="userMessage" role="status"></p><div id="userList" class="scroll"></div></section>
+<section id="moduleAccessSettings" hidden><h2>Permissões por módulo</h2>
+<p>Gente e Minhas faltas na EBD estão disponíveis para contas ativas. Professores são atribuídos nas salas da EBD.</p>
+<details data-module-access="secretary">
+<summary>Acessos à Secretaria</summary>
+<form><label>Usuário<select name="user" required></select></label><label>Permissão<select name="permission"></select></label><button>Salvar permissão</button></form>
+<p role="status"></p><ul></ul>
+</details>
+<details data-module-access="treasury">
+<summary>Acessos à Tesouraria</summary>
+<form><label>Usuário<select name="user" required></select></label><label>Permissão<select name="permission"></select></label><button>Salvar permissão</button></form>
+<p role="status"></p><ul></ul>
+</details>
+</section>
 <section id="ebdLinkSection" hidden><h2>Vincular conta à ficha</h2>
 <form id="ebdAccountLink"><label>Conta<select name="user" required></select></label>
 <label>Pessoa em Gente<select name="person"></select></label><button>Salvar vínculo</button></form><p id="ebdLinkStatus" role="status"></p></section>
@@ -288,11 +296,6 @@
 </form>
 <div class="scroll" id="entries"></div></section>
 <section id="settings" hidden><h2>Configurações</h2>
-<details data-module-access="treasury" hidden>
-<summary>Acessos à Tesouraria</summary>
-<form><label>Usuário<select name="user" required></select></label><button>Conceder acesso</button></form>
-<p role="status"></p><ul></ul>
-</details>
 <div class="settings-group"><h3>Saldo inicial da tesouraria</h3><form id="config">
 <label>Mês do saldo inicial<input type="month" name="start" required></label>
 <label>Saldo inicial (R$)<input name="opening" inputmode="decimal" required></label>
@@ -392,7 +395,8 @@ async function request(path, options = {}) {
   return data
 }
 const query = (table, params='') => request('/rest/v1/pibrm_'+table+params)
-const staff = () => account?.role==='admin'||account?.role==='treasurer'
+let treasuryWrite=false
+const staff = () => treasuryWrite
 const admin = () => account?.role==='admin'
 const reportFor = date => request('/rest/v1/rpc/pibrm_monthly_report',{method:'POST',body:{report_month:date+'-01'}})
 async function allRows(table, suffix) {
@@ -1131,7 +1135,6 @@ async function openPeople(mode){
     const secretary=mode==='secretary'
     $('peopleTitle').textContent=secretary?'Secretaria › Membros':'Gente'
     $('newMember').hidden=!secretary
-    document.querySelector('[data-module-access=secretary]').hidden=!(secretary&&admin())
     $('peopleFilterLabel').hidden=!secretary
     $('peopleSearch').value=''
     $('peopleFilter').innerHTML=(secretary?'<option value="members">Quadro oficial</option>':'')+
@@ -1626,31 +1629,42 @@ $('ebdTeachers').onclick=event=>{
 
 for(const panel of document.querySelectorAll('[data-module-access]')){
   const form=panel.querySelector('form')
-  const list=panel.querySelector('ul')
   const status=panel.querySelector('[role=status]')
-  const loadAccess=async (user,allow)=>{
-    if(!admin()||busy)return
+  const module=panel.dataset.moduleAccess
+  const user=field(form,'user'), mode=field(form,'permission')
+  const labels=module==='treasury'
+    ? {none:'Sem acesso',reports:'Consultar relatórios',entries:'Consultar relatórios e fazer lançamentos'}
+    : {none:'Sem acesso',secretary:'Acesso à Secretaria'}
+  mode.innerHTML=Object.entries(labels).map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('')
+  let users=[]
+  function showPermission(){
+    const selected=users.find(item=>item.id===user.value)
+    mode.value=selected?.permission||'none'
+    mode.disabled=!selected
+    form.querySelector('button').disabled=!selected
+    if(selected&&!selected.active)mode.querySelectorAll('option').forEach(option=>option.disabled=option.value!=='none')
+    else mode.querySelectorAll('option').forEach(option=>option.disabled=false)
+  }
+  async function loadAccess(target,permission){
+    if(!admin()||!account?.manages_users||busy)return
     busy=true
     status.textContent='Carregando acessos…'
     try{
-      const users=await request('/rest/v1/rpc/pibrm_manage_module_access',{method:'POST',body:{
-        target_module:panel.dataset.moduleAccess,target_user:user??null,allow_access:allow??null}})
-      const eligible=users.filter(item=>item.eligible&&!item.granted)
-      field(form,'user').innerHTML='<option value="">'+(eligible.length?'Selecione um usuário':'Nenhum usuário disponível')+'</option>'+
-        eligible.map(item=>'<option value="'+escape(item.id)+'">'+escape(item.name+' · '+item.email)+'</option>').join('')
-      form.querySelector('button').disabled=!eligible.length
-      list.innerHTML=users.filter(item=>item.granted).map(item=>'<li>'+escape(item.name+' · '+item.email)+
-        ' <button type="button" data-revoke-module="'+escape(item.id)+'">Remover acesso</button></li>').join('')
-      status.textContent=user?(allow?'Acesso concedido.':'Acesso removido.'):(list.children.length?'':'Nenhuma conta associada.')
+      users=await request('/rest/v1/rpc/pibrm_set_module_permission',{method:'POST',body:{
+        target_module:module,target_user:target??null,access_mode:permission??null}})
+      ebdOptions(user,users.map(item=>({...item,name:item.name+' · '+item.email+(item.active?'':' · Inativo')})),'Selecione um usuário')
+      if(target&&users.some(item=>item.id===target))user.value=target
+      showPermission()
+      status.textContent=target?'Permissão salva.':''
     }catch(error){status.textContent=error.message}
     finally{busy=false}
   }
   panel.ontoggle=()=>{if(panel.open)loadAccess()}
+  user.onchange=showPermission
   form.onsubmit=event=>{
     event.preventDefault()
-    if(field(form,'user').value)loadAccess(field(form,'user').value,true)
+    if(user.value)loadAccess(user.value,mode.value)
   }
-  list.onclick=event=>{if(event.target.dataset.revokeModule)loadAccess(event.target.dataset.revokeModule,false)}
 }
 
 const ebdJustify=(action,data={})=>request('/rest/v1/rpc/pibrm_ebd_justify',{method:'POST',body:{action,data}})
@@ -1736,13 +1750,15 @@ ebdAccountLink.onsubmit=async event=>{
 }
 
 function logout(message='') {
+  treasuryWrite=false
+  $('moduleAccessSettings').hidden=true
   clearEbdJustifications()
   for(const panel of document.querySelectorAll('[data-module-access]')){
     panel.open=false
     panel.hidden=true
     panel.querySelector('ul').replaceChildren()
     panel.querySelector('[role=status]').textContent=''
-    panel.querySelector('select').replaceChildren()
+    field(panel.querySelector('form'),'user').replaceChildren()
   }
   ebdLevel=0
   clearEbd()
@@ -1783,6 +1799,9 @@ $('openTreasury').onclick=async()=>{
   if(busy)return
   busy=true
   try{
+    const permissions=await request('/rest/v1/rpc/pibrm_module_permissions',{method:'POST',body:{}})
+    if(!permissions.treasury){$('openTreasury').hidden=true;throw new Error('Sem acesso à Tesouraria.')}
+    treasuryWrite=permissions.treasury_write===true
     await loadMonth()
     tab=staff()?'mov':'report'
     resetEntry()
@@ -1847,7 +1866,7 @@ $('signupList').onclick=async event=>{
 }
 async function listUsers(){
   listedUsers=await request('/rest/v1/rpc/pibrm_list_users',{method:'POST',body:{}})
-  $('userList').innerHTML='<table><thead><tr><th>Nome</th><th>E-mail</th><th>Nível na Tesouraria</th><th>Gestão de Usuários</th><th>Acesso</th><th>Ações</th></tr></thead><tbody>'+listedUsers.map((user,index)=>'<tr><td>'+escape(user.display_name)+'</td><td>'+escape(user.email)+'</td><td>'+({admin:'Nível 3',treasurer:'Nível 2',viewer:'Nível 1'})[user.role]+'</td><td>'+(user.manages_users?'Sim':'Não')+'</td><td>'+(user.active?'Ativo':'Desativado')+'</td><td><button data-user-index="'+index+'">Editar</button></td></tr>').join('')+'</tbody></table>'
+  $('userList').innerHTML='<table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil geral</th><th>Gestão de Usuários</th><th>Acesso</th><th>Ações</th></tr></thead><tbody>'+listedUsers.map((user,index)=>'<tr><td>'+escape(user.display_name)+'</td><td>'+escape(user.email)+'</td><td>'+(user.role==='admin'?'Administrador':'Conta comum')+'</td><td>'+(user.manages_users?'Sim':'Não')+'</td><td>'+(user.active?'Ativo':'Desativado')+'</td><td><button data-user-index="'+index+'">Editar</button></td></tr>').join('')+'</tbody></table>'
 }
 $('openUsers').onclick=async()=>{
   if(busy||!account?.manages_users)return
@@ -1875,7 +1894,7 @@ $('openUsers').onclick=async()=>{
 $('userList').onclick=event=>{
   const user=listedUsers[event.target.dataset.userIndex]
   if(!user||busy)return
-  const values={person:user.display_name,email:user.email,role:user.role,manage:user.manages_users?'yes':'no',active:user.active?'yes':'no'}
+  const values={person:user.display_name,email:user.email,role:user.role==='admin'?'admin':'viewer',manage:user.manages_users?'yes':'no',active:user.active?'yes':'no'}
   for(const [key,value] of Object.entries(values)) field(userForm,key).value=value
   field(userForm,'person').focus()
 }
@@ -1970,7 +1989,8 @@ $('login').onsubmit=async event=>{
     $('openPeople').hidden=permissions.people<1
     $('openSecretary').hidden=permissions.people!==2
     $('openTreasury').hidden=!permissions.treasury
-    document.querySelector('[data-module-access=treasury]').hidden=!admin()
+    treasuryWrite=permissions.treasury_write===true
+    $('moduleAccessSettings').hidden=!(admin()&&account.manages_users)
     ebdLevel=Number(permissions.ebd)
     $('openEbd').hidden=false
     $('access').hidden=true
