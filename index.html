@@ -88,6 +88,16 @@
 #reportBody table[data-tone="out-detail"] .total td{background:#fff1f2;color:#881337;border-color:#f3d4d9;print-color-adjust:exact}
 #reportBody [data-tone="summary"]{background:#163d32;color:white}
 #reportBody .closing-balance td{background:#163d32;color:white;font-size:1.1rem;font-weight:800;padding:12px 8px;print-color-adjust:exact}
+ @media print{
+  body:has(#workspace:not([hidden]) #cashflow:not([hidden])) #workspace>#cashflow{display:block!important;margin:0;padding:0;border:0}
+  body:has(#workspace:not([hidden]) #cashflow:not([hidden])) #workspace>#report{display:none!important}
+  #cashflow .toolbar{display:none!important}
+  #cashflowRows{overflow:visible}
+  #cashflow table{margin:0}
+  #cashflow th,#cashflow td{padding:4px 5px;border:1px solid #555;overflow-wrap:anywhere}
+  #cashflow tr{break-inside:avoid}
+  #cashflow thead{display:table-header-group}
+}
 #boxList button[aria-expanded="true"]{background:#dcfce7;color:#14532d;border-color:#15803d;box-shadow:inset 0 0 0 1px #15803d}
 #memberForm[data-layout="personal"]{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;max-width:640px}
 #memberForm[data-layout="personal"][hidden]{display:none}
@@ -128,7 +138,7 @@
   :is(#peopleList,#entries,#cashflowRows,#boxLedger,#categories) tr{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;padding:12px;border:1px solid #dbe3df;border-radius:10px}
   :is(#peopleList,#entries,#cashflowRows,#boxLedger,#categories) td{display:block;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:4px 0;border:0}
   :is(#entries,#cashflowRows,#boxLedger,#categories) td[data-label]::before{content:attr(data-label) ": ";font-weight:600}
-  :is(#entries,#cashflowRows,#boxLedger) td:nth-child(2){grid-row:1;font-weight:700;font-size:1.06rem}
+  :is(#entries,#cashflowRows,#boxLedger) tr:not(.total) td:nth-child(2){grid-row:1;font-weight:700;font-size:1.06rem}
   :is(#entries,#boxLedger) td.money{grid-row:2;font-weight:700}
   #cashflowRows td:last-child{font-weight:700}
   :is(#peopleList,#categories) td:first-child{font-weight:700}
@@ -307,7 +317,7 @@
 <label>Tipo<select name="type"><option value="out">Despesa</option><option value="in">Entrada</option></select></label>
 <label>Data<input name="date" type="date" required></label>
 <label>Categoria<select name="category" required></select></label>
-<label id="paymentField">Forma de pagamento<select name="payment"><option value="">Selecione</option><option value="cash">Dinheiro em Espécie</option><option value="bank">Conta Bancária</option></select></label>
+<label id="paymentField">Forma de movimentação<select name="payment"><option value="">Não informado</option><option value="cash">Dinheiro em Espécie</option><option value="bank">Conta Bancária</option></select></label>
 <label>Caixa<select name="cashbox"><option value="">Caixa Geral</option></select></label>
 <label>Descrição<input name="description" required maxlength="150"></label>
 <label>Valor (R$)<input name="amount" inputmode="decimal" placeholder="0,00" required></label>
@@ -318,7 +328,10 @@
 <button class="primary">Salvar lançamento</button><button type="button" id="cancelEntry" hidden>Cancelar edição</button>
 </form>
 <div class="scroll" id="entries"></div></section>
-<section id="cashflow" hidden><h2>Fluxo de Caixa</h2><div class="scroll" id="cashflowRows"></div></section>
+<section id="cashflow" hidden><h2>Fluxo de Caixa</h2><p id="cashflowPeriod"></p>
+<div class="toolbar"><button type="button" class="primary" id="downloadCashflow">Baixar PDF</button>
+<button type="button" id="printCashflow">Imprimir</button><span id="downloadCashflowStatus" role="status"></span></div>
+<div class="scroll" id="cashflowRows"></div></section>
 <section id="settings" hidden><h2>Configurações</h2>
 <div class="settings-group"><h3>Saldo inicial da tesouraria</h3><form id="config">
 <label>Mês do saldo inicial<input type="month" name="start" required></label>
@@ -488,7 +501,7 @@ async function save(next,message) {
       else await write('settings','POST','',body)
     }
     await changeRows('categories',state.categories,next.categories,row=>({id:row.id,name:row.name,report_group:groupKeys[groups.indexOf(row.group)],active:row.active}))
-    await changeRows('entries',state.entries,next.entries,row=>({id:row.id,entry_date:row.date,description:row.description,cents:row.cents,category_id:row.type==='out'?row.category:null,income_type:row.type==='in'?row.category:null,purpose:row.purpose||null,...(monthly?.closed!==undefined?{tithe_person_id:row.tithePerson||null}:{}),payment_method:row.type==='out'?(row.payment||null):null,...(cashboxesInstalled?{cashbox_id:row.cashbox||null}:{})}))
+    await changeRows('entries',state.entries,next.entries,row=>({id:row.id,entry_date:row.date,description:row.description,cents:row.cents,category_id:row.type==='out'?row.category:null,income_type:row.type==='in'?row.category:null,purpose:row.purpose||null,...(monthly?.closed!==undefined?{tithe_person_id:row.tithePerson||null}:{}),payment_method:row.payment||null,...(cashboxesInstalled?{cashbox_id:row.cashbox||null}:{})}))
     committed=true
     const changed=next.entries.find(row=>JSON.stringify(row)!==JSON.stringify(state.entries.find(previous=>previous.id===row.id)))
     if(changed)$('month').value=changed.date.slice(0,7)
@@ -529,13 +542,11 @@ function entryOptions(selected) {
   purposeStatus()
 }
 const paymentLabels={cash:'Dinheiro em Espécie',bank:'Conta Bancária'}
-function paymentLabel(value){return paymentLabels[value]??'Não informado'}
+function paymentLabel(value){return Object.hasOwn(paymentLabels,value)?paymentLabels[value]:'Não informado'}
 function purposeStatus(){
-  const payment=field(entry,'payment')
   const expense=field(entry,'type').value==='out'
-  $('paymentField').hidden=!expense
-  payment.disabled=!expense
-  payment.required=expense
+  const previous=state.entries.find(row=>row.id===editingEntry)
+  field(entry,'payment').required=!previous||Boolean(previous.payment)
   const category=field(entry,'category').value
   const designated=field(entry,'type').value==='in' ? category==='designated' : cat(category)?.group===groups[2]
   $('purpose').hidden=!designated
@@ -580,7 +591,7 @@ function render(){
   $('cards').innerHTML=[['Saldo anterior',opening],['Entradas',monthly?.income],['Saídas',monthly?.expenses],['Saldo final',closing]].map(([label,value])=>'<div>'+label+'<strong>'+(value==null?'—':money(value))+'</strong></div>').join('')
   const closed=monthClosed()
   entry.hidden=closed
-  $('entries').innerHTML=(closed?'<p>Mês fechado. Os lançamentos estão disponíveis para consulta.</p>':'')+(rows.length ? '<table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Caixa</th><th>Forma de pagamento</th><th class="money">Valor</th><th>Ações</th></tr></thead><tbody>'+rows.map(row=>'<tr><td data-label="Data">'+formatDate(row.date)+'</td><td>'+escape(entryDescription(row))+'</td><td data-label="Categoria">'+escape(categoryName(row))+'</td><td data-label="Caixa">'+escape(cashboxes.find(box=>box.id===row.cashbox)?.name||'Caixa Geral')+'</td><td data-label="Forma de pagamento">'+escape(row.type==='out'?paymentLabel(row.payment):'—')+'</td><td class="money">'+(row.type==='out'?'−':'+')+money(row.cents)+'</td><td class="actions">'+(closed?'':'<button data-edit="'+escape(row.id)+'">Editar</button><button data-delete="'+escape(row.id)+'">Excluir</button>')+'</td></tr>').join('')+'</tbody></table>' : '<p>Nenhum lançamento neste mês.</p>')
+  $('entries').innerHTML=(closed?'<p>Mês fechado. Os lançamentos estão disponíveis para consulta.</p>':'')+(rows.length ? '<table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Caixa</th><th>Forma de movimentação</th><th class="money">Valor</th><th>Ações</th></tr></thead><tbody>'+rows.map(row=>'<tr><td data-label="Data">'+formatDate(row.date)+'</td><td>'+escape(entryDescription(row))+'</td><td data-label="Categoria">'+escape(categoryName(row))+'</td><td data-label="Caixa">'+escape(cashboxes.find(box=>box.id===row.cashbox)?.name||'Caixa Geral')+'</td><td data-label="Forma de movimentação">'+escape(paymentLabel(row.payment))+'</td><td class="money">'+(row.type==='out'?'−':'+')+money(row.cents)+'</td><td class="actions">'+(closed?'':'<button data-edit="'+escape(row.id)+'">Editar</button><button data-delete="'+escape(row.id)+'">Excluir</button>')+'</td></tr>').join('')+'</tbody></table>' : '<p>Nenhum lançamento neste mês.</p>')
   renderCashflow(rows,opening)
   $('categories').innerHTML='<table><thead><tr><th>Nome</th><th>Bloco</th><th>Situação</th><th>Ações</th></tr></thead><tbody>'+state.categories.map(category=>'<tr><td>'+escape(category.name)+'</td><td data-label="Bloco">'+escape(category.group)+'</td><td data-label="Situação">'+(category.active?'Ativa':'Inativa')+'</td><td class="actions"><button data-category-edit="'+category.id+'">Editar</button><button data-category-toggle="'+category.id+'">'+(category.active?'Inativar':'Reativar')+'</button><button data-category-delete="'+category.id+'">Excluir</button></td></tr>').join('')+'</tbody></table>'
   $('events').innerHTML=state.history.length ? '<ul>'+state.history.map(event=>'<li>'+escape(new Date(event.date).toLocaleString('pt-BR'))+' · '+escape(event.message)+' '+escape(event.details)+'</li>').join('')+'</ul>' : '<p>Nenhuma alteração registrada.</p>'
@@ -598,20 +609,22 @@ function entryDescription(row){
   const person=titheDirectory.find(person=>person.id===row.tithePerson)
   return row.description+' · '+(person?.full_name??'Não identificado')
 }
+const cashflowColumns=['Data','Descrição','Forma de movimentação','Entrada','Saída','Saldo acumulado']
 function renderCashflow(rows,opening){
   let balance=opening==null?null:Number(opening)
   const amount=value=>value==null?'—':money(value)
-  let body='<tr class="total"><td colspan="4">Saldo inicial</td><td class="money" data-label="Saldo">'+amount(balance)+'</td></tr>'
+  let body='<tr class="total"><td colspan="5">Saldo inicial</td><td class="money" data-label="Saldo">'+amount(balance)+'</td></tr>'
   for(const row of rows){
     const income=row.type==='in'
     if(balance!==null)balance+=income?row.cents:-row.cents
-    body+='<tr><td data-label="Data">'+formatDate(row.date)+'</td><td>'+escape(entryDescription(row))+'</td>'+
-      '<td class="money" data-label="Entrada">'+amount(income?row.cents:null)+'</td>'+
-      '<td class="money" data-label="Saída">'+amount(income?null:row.cents)+'</td>'+
-      '<td class="money" data-label="Saldo acumulado">'+amount(balance)+'</td></tr>'
+    const cells=[formatDate(row.date),entryDescription(row),paymentLabel(row.payment),
+      amount(income?row.cents:null),amount(income?null:row.cents),amount(balance)]
+    body+='<tr>'+cells.map((value,index)=>'<td'+(index>=3?' class="money"':'')+
+      (index===1?'':' data-label="'+cashflowColumns[index]+'"')+'>'+escape(value)+'</td>').join('')+'</tr>'
   }
-  $('cashflowRows').innerHTML='<table><thead><tr><th>Data</th><th>Descrição</th><th class="money">Entrada</th>'+
-    '<th class="money">Saída</th><th class="money">Saldo acumulado</th></tr></thead><tbody>'+body+'</tbody></table>'+
+  $('cashflowPeriod').textContent=new Date(month()+'-01T12:00:00').toLocaleDateString('pt-BR',{month:'long',year:'numeric'})
+  $('cashflowRows').innerHTML='<table><thead><tr>'+cashflowColumns.map((name,index)=>
+    '<th'+(index>=3?' class="money"':'')+'>'+name+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>'+
     (rows.length?'':'<p>Nenhum lançamento neste mês.</p>')+
     (opening==null?'<p>O saldo acumulado depende da configuração do saldo inicial.</p>':'')
 }
@@ -700,9 +713,9 @@ async function renderCashboxDetail(){
   for(const id of ['boxIncome','boxExpense'])$(id).hidden=box.archived
   $('boxLifecycle').textContent=box.archived?'Reativar':box.used?'Arquivar':'Excluir'
   $('boxLifecycle').disabled=!box.archived&&box.used&&Number(box.balance)!==0
-  $('boxLedger').innerHTML=rows.length?'<table><thead><tr><th>Data</th><th>Descrição</th><th>Movimento</th><th>Forma de pagamento</th><th class="money">Valor</th></tr></thead><tbody>'+
+  $('boxLedger').innerHTML=rows.length?'<table><thead><tr><th>Data</th><th>Descrição</th><th>Movimento</th><th>Forma de movimentação</th><th class="money">Valor</th></tr></thead><tbody>'+
     rows.map(row=>'<tr><td data-label="Data">'+escape(formatDate(row.entry_date))+'</td><td>'+escape(row.description)+'</td><td data-label="Movimento">'+
-      (row.income_type?'Entrada':'Saída')+'</td><td data-label="Forma de pagamento">'+escape(row.income_type?'—':paymentLabel(row.payment_method))+'</td><td class="money">'+money(row.cents)+'</td></tr>').join('')+'</tbody></table>':
+      (row.income_type?'Entrada':'Saída')+'</td><td data-label="Forma de movimentação">'+escape(paymentLabel(row.payment_method))+'</td><td class="money">'+money(row.cents)+'</td></tr>').join('')+'</tbody></table>':
     '<p>Nenhuma movimentação registrada.</p>'
   $('boxDetail').hidden=false
 }
@@ -821,13 +834,13 @@ field(entry,'category').onchange=purposeStatus
 $('cancelEntry').onclick=resetEntry
 $('cancelCategory').onclick=resetCategory
 $('print').onclick=()=>window.print()
-async function buildReportPdf(title, reportStatus, blocks){
+async function buildReportPdf(title, reportStatus, blocks, ledger){
   const {PDFDocument,StandardFonts,rgb}=window.PDFLib
   const pdf=await PDFDocument.create()
   pdf.setTitle(title)
   const normal=await pdf.embedFont(StandardFonts.Helvetica)
   const bold=await pdf.embedFont(StandardFonts.HelveticaBold)
-  const logoSource=$('reportLogo').src
+  const logoSource=document.querySelector('header .brand img').src
   const logo=await (logoSource.startsWith('data:image/png')?pdf.embedPng(logoSource):pdf.embedJpg(logoSource))
   const logoSize=logo.scaleToFit(63,47)
   const supported=new Set(normal.getCharacterSet())
@@ -852,16 +865,16 @@ async function buildReportPdf(title, reportStatus, blocks){
     y=height-101
   }
 
-  function wrapped(value,font){
+  function wrapped(value,font,availableWidth=columnWidth,size=fontSize){
     const lines=[]
     let current=''
     for(const word of printable(value).split(' ')){
       const joined=current?current+' '+word:word
-      if(font.widthOfTextAtSize(joined,fontSize)<=columnWidth){current=joined;continue}
+      if(font.widthOfTextAtSize(joined,size)<=availableWidth){current=joined;continue}
       if(current)lines.push(current)
       current=''
       for(const character of word){
-        if(current&&font.widthOfTextAtSize(current+character,fontSize)>columnWidth){
+        if(current&&font.widthOfTextAtSize(current+character,size)>availableWidth){
           lines.push(current)
           current=''
         }
@@ -882,6 +895,38 @@ async function buildReportPdf(title, reportStatus, blocks){
   }
 
   newPage()
+  if(ledger){
+    const widths=[57,130,103,69,69,width-2*margin-428]
+    function ledgerRow(cells,kind){
+      const font=kind?bold:normal
+      const size=9
+      const lines=cells.map((cell,index)=>wrapped(cell,font,widths[index]-10,size))
+      const height=Math.max(...lines.map(items=>items.length))*lineHeight+8
+      if(y-height<margin){
+        newPage()
+        ledgerRow(ledger.columns,'header')
+      }
+      if(kind)page.drawRectangle({x:margin,y:y-height,width:width-2*margin,height,color:gray})
+      let x=margin
+      lines.forEach((values,index)=>{
+        values.forEach((text,row)=>{
+          const start=index<3?x+5:x+widths[index]-5-font.widthOfTextAtSize(text,size)
+          line(text,start,y-13-row*lineHeight,font,size)
+        })
+        x+=widths[index]
+      })
+      page.drawLine({start:{x:margin,y:y-height},end:{x:width-margin,y:y-height},thickness:.35,color:gray})
+      y-=height
+    }
+    ledgerRow(ledger.columns,'header')
+    for(const row of ledger.rows)ledgerRow(row.cells,row.total?'total':'')
+    for(const note of ledger.notes){
+      if(y<margin+24)newPage()
+      line(printable(note),margin+5,y-14)
+      y-=20
+    }
+    return pdf.save()
+  }
   for(const block of blocks){
     if(y<margin+60)newPage()
     heading(block.title,block.tone)
@@ -932,17 +977,37 @@ $('downloadReport').onclick=async()=>{
   }
   if(!blocks.length)return
 
+  await downloadPdf(button,status,'relatorio-financeiro-pibrm-'+period+'.pdf',
+    ()=>buildReportPdf(title,reportStatusLabel(),blocks))
+}
+
+$('printCashflow').onclick=()=>{
+  if(!busy&&monthly?.month?.slice(0,7)===month())window.print()
+}
+$('downloadCashflow').onclick=async()=>{
+  if(busy||!staff()||monthly?.month?.slice(0,7)!==month())return
+  const container=$('cashflowRows')
+  const rows=Array.from(container.querySelectorAll('tbody tr'),(row,index)=>{
+    const cells=Array.from(row.cells,cell=>cell.textContent)
+    return {cells:index===0?['',cells[0],'','','',cells[1]]:cells,total:index===0}
+  })
+  const ledger={columns:cashflowColumns,rows,notes:Array.from(container.querySelectorAll('p'),p=>p.textContent)}
+  const title='Fluxo de Caixa — '+$('cashflowPeriod').textContent
+  await downloadPdf($('downloadCashflow'),$('downloadCashflowStatus'),'fluxo-de-caixa-pibrm-'+month()+'.pdf',
+    ()=>buildReportPdf(title,reportStatusLabel(),[],ledger))
+}
+async function downloadPdf(button,status,filename,build){
   button.disabled=true
   status.textContent=''
   try{
     const reportSession=token
-    const bytes=await buildReportPdf(title,reportStatusLabel(),blocks)
+    const bytes=await build()
     if(token!==reportSession)return
     const blob=new Blob([bytes],{type:'application/pdf'})
     const url=URL.createObjectURL(blob)
     const link=document.createElement('a')
     link.href=url
-    link.download='relatorio-financeiro-pibrm-'+period+'.pdf'
+    link.download=filename
     document.body.append(link)
     link.click()
     link.remove()
@@ -967,7 +1032,7 @@ entry.onsubmit=async event=>{
   }
   const next=structuredClone(state)
   const before=state.entries.find(row=>row.id===editingEntry)
-  const row={id:editingEntry||crypto.randomUUID(),date:data.get('date'),type:data.get('type'),category:data.get('category'),description,cents,purpose,tithePerson:$('titheFields').hidden?'':data.get('tithePerson'),cashbox:data.get('cashbox')||'',payment:data.get('type')==='out'?(data.get('payment')||''):''}
+  const row={id:editingEntry||crypto.randomUUID(),date:data.get('date'),type:data.get('type'),category:data.get('category'),description,cents,purpose,tithePerson:$('titheFields').hidden?'':data.get('tithePerson'),cashbox:data.get('cashbox')||'',payment:data.get('payment')||''}
   if(before) next.entries=next.entries.map(item=>item.id===row.id?row:item)
   else next.entries.push(row)
   const detail=(before?before.description+' ('+money(before.cents)+') → ':'')+description+' ('+money(cents)+')'
@@ -1938,6 +2003,7 @@ function logout(message='') {
   $('closeForm').reset()
   $('reopenForm').reset()
   $('cashflowRows').replaceChildren()
+  $('downloadCashflowStatus').textContent=''
   $('loginMessage').textContent=message
   field($('login'),'email').focus()
 }
