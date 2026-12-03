@@ -132,17 +132,46 @@
   #peopleArea input,#ebdReportForm input,#config input[type=month]{width:100%;box-sizing:border-box}
   #personDetail,#personHistory,#ebdTeachers{overflow-wrap:anywhere}
   #personDetail{scroll-margin-top:12px}
-  :is(#peopleList,#entries,#cashflowRows,#boxLedger,#categories) table{display:block;width:100%;min-width:0}
-  :is(#peopleList,#entries,#cashflowRows,#boxLedger,#categories) thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  :is(#peopleList,#entries,#cashflowRows,#boxLedger,#categories) tbody{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-  :is(#peopleList,#entries,#cashflowRows,#boxLedger,#categories) tr{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;padding:12px;border:1px solid #dbe3df;border-radius:10px}
-  :is(#peopleList,#entries,#cashflowRows,#boxLedger,#categories) td{display:block;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:4px 0;border:0}
-  :is(#entries,#cashflowRows,#boxLedger,#categories) td[data-label]::before{content:attr(data-label) ": ";font-weight:600}
-  :is(#entries,#cashflowRows,#boxLedger) tr:not(.total) td:nth-child(2){grid-row:1;font-weight:700;font-size:1.06rem}
-  :is(#entries,#boxLedger) td.money{grid-row:2;font-weight:700}
+  :is(#peopleList,#cashflowRows,#boxLedger,#categories) table{display:block;width:100%;min-width:0}
+  :is(#peopleList,#cashflowRows,#boxLedger,#categories) thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  :is(#peopleList,#cashflowRows,#boxLedger,#categories) tbody{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+  :is(#peopleList,#cashflowRows,#boxLedger,#categories) tr{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;padding:12px;border:1px solid #dbe3df;border-radius:10px}
+  :is(#peopleList,#cashflowRows,#boxLedger,#categories) td{display:block;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:4px 0;border:0}
+  :is(#cashflowRows,#boxLedger,#categories) td[data-label]::before{content:attr(data-label) ": ";font-weight:600}
+  :is(#cashflowRows,#boxLedger) tr:not(.total) td:nth-child(2){grid-row:1;font-weight:700;font-size:1.06rem}
+  #boxLedger td.money{grid-row:2;font-weight:700}
   #cashflowRows td:last-child{font-weight:700}
   :is(#peopleList,#categories) td:first-child{font-weight:700}
-  :is(#entries,#categories) td.actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+  #categories td.actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+}
+
+@media screen and (max-width:880px), screen and (pointer:coarse){
+  /* Safari no iPhone pode ampliar campos com texto menor que 16px. */
+  input,select,textarea{font-size:16px}
+}
+@media screen{
+  #workspace:has(> #mov:not([hidden])){max-width:1440px}
+  #entries td:not(.money){overflow-wrap:anywhere}
+}
+@media screen and (min-width:881px){
+  #entries :is(th,td):is(:first-child,:nth-child(5),.actions){white-space:nowrap}
+  #entries td.actions button{margin:0}
+  #entries td.actions button+button{margin-left:6px}
+  #entries td.actions div{display:flex;flex-wrap:wrap;gap:5px;white-space:normal}
+  #entries td.actions div span{flex-basis:100%}
+}
+@media screen and (max-width:880px){
+  #entries{overflow:visible}
+  #entries table{display:block;width:100%;min-width:0}
+  #entries thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #entries tbody{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+  #entries tr{display:grid;grid-template-columns:minmax(0,1fr);padding:12px;border:1px solid #dbe3df;border-radius:10px}
+  #entries td{display:block;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:4px 0;border:0}
+  #entries td[data-label]::before{content:attr(data-label) ": ";font-weight:600}
+  #entries td:nth-child(2){grid-row:1;font-weight:700;font-size:1.06rem}
+  #entries td.money{grid-row:2;font-weight:700}
+  #entries td.actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+  #entries td.actions:empty{display:none}
 }
 #titheFields{grid-column:1/-1;flex-basis:100%;display:flex;flex-wrap:wrap;gap:12px;min-width:0;border:1px solid #dbe3df;border-radius:8px;padding:12px}
 #titheFields label{flex:1;min-width:0}
@@ -199,11 +228,13 @@
 <h2 id="personHeading"></h2>
 <p id="personSummary"></p>
 <p id="personAddress" hidden></p>
+<p id="personPhone" hidden></p>
 <form id="memberForm" hidden>
 <label>Ação<select name="action" required></select></label>
 <label>Nome completo<input name="person" minlength="2" maxlength="150"></label>
 <label>Data de nascimento<input name="born" type="date"></label>
 <label>Categoria<select name="category"><option value="">Selecione</option><option value="voter">Votante</option><option value="inactive">Inativo</option></select></label>
+<label>Telefone com DDD (opcional)<input name="phone" type="tel" autocomplete="tel-national" maxlength="22" placeholder="(85) 99999-9999"></label>
 <fieldset id="addressFields" hidden><legend>Endereço (opcional)</legend>
 <label>CEP<input name="cep" inputmode="numeric" pattern="[0-9]{5}-?[0-9]{3}" maxlength="9" placeholder="00000-000"></label>
 <button id="lookupCep" type="button">Buscar CEP</button><p id="cepStatus" role="status"></p>
@@ -221,6 +252,7 @@
 <label id="memberMinutes">Referência da ata, se disponível<input name="minutes" maxlength="100"></label>
 <button class="primary">Salvar</button>
 </form>
+<form id="personPhoneForm" hidden><label>Telefone com DDD (opcional)<input name="phone" type="tel" autocomplete="tel-national" maxlength="22" placeholder="(85) 99999-9999"></label><button>Salvar telefone</button></form>
 <div id="personHistory"></div>
 </section>
 </main>
@@ -1084,7 +1116,8 @@ $('entries').onclick=async event=>{
   updateCashboxOptions(row.cashbox)
   field(entry,'payment').value=row.payment
   $('cancelEntry').hidden=false
-  field(entry,'description').focus()
+  if(window.matchMedia('(pointer: coarse)').matches)entry.scrollIntoView({block:'start'})
+  else field(entry,'description').focus()
 }
 categoryForm.onsubmit=async event=>{
   event.preventDefault()
@@ -1255,6 +1288,30 @@ const relationshipNames = {
 }
 const membershipActions = {admit:'Registrar admissão', classify:'Alterar categoria', leave:'Registrar desligamento', edit:'Editar dados pessoais'}
 const memberForm = $('memberForm')
+const phoneForm = $('personPhoneForm')
+function normalizePhone(input){
+  const value=input.trim()
+  if(!value)return null
+  const digits=value.replace(/^\+55\s*/, '').replace(/[\s()-]/g,'')
+  if(!/^[1-9][0-9][0-9]{8,9}$/.test(digits)){
+    throw new Error('Informe um telefone fixo ou celular com DDD, ou deixe o campo em branco.')
+  }
+  return digits
+}
+function inputPhoneError(){
+  throw new Error('Informe um telefone fixo ou celular com DDD, ou deixe o campo em branco.')
+}
+function formatPhone(phone){
+  return '('+phone.slice(0,2)+') '+phone.slice(2,-4)+'-'+phone.slice(-4)
+}
+async function readPersonPhone(id){
+  const [contact]=await query('person_phones','?select=phone&person_id=eq.'+encodeURIComponent(id))
+  return contact?.phone??null
+}
+function showPersonPhone(phone){
+  $('personPhone').hidden=!phone
+  $('personPhone').textContent=phone?'Telefone — '+formatPhone(phone):''
+}
 const addressKeys=['cep','street','number','complement','district','city','uf']
 let addressLookup=0
 let loadedCep=''
@@ -1303,8 +1360,10 @@ function clearPeople(){
   addressLookup++
   $('peopleArea').hidden=true
   $('personDetail').hidden=true
-  for(const id of ['peopleList','personHeading','personSummary','personAddress','personHistory','peopleMessage'])$(id).textContent=''
+  for(const id of ['peopleList','personHeading','personSummary','personAddress','personPhone','personHistory','peopleMessage'])$(id).textContent=''
   memberForm.reset()
+  phoneForm.reset()
+  phoneForm.hidden=true
 }
 
 function personLabel(row){
@@ -1379,14 +1438,14 @@ function updateMembershipFields(){
   addressFields.disabled=addressFields.hidden
   memberForm.dataset.layout=addressFields.hidden?'':'personal'
   const controls={
-    person:!selectedPerson||action==='edit', born:!selectedPerson||action==='edit',
+    person:!selectedPerson||action==='edit', born:!selectedPerson||action==='edit', phone:!addressFields.hidden,
     category:action==='admit'||action==='classify', effective:action!=='edit',
     admission:action==='admit', exitReason:action==='leave', reason:action==='classify', minutes:action!=='edit'
   }
   for(const [name,visible] of Object.entries(controls)){
     const control=field(memberForm,name)
     control.disabled=!visible
-    control.required=visible&&!['born','minutes'].includes(name)
+    control.required=visible&&!['born','minutes','phone'].includes(name)
     control.closest('label').hidden=!visible
   }
 }
@@ -1401,9 +1460,14 @@ async function openPerson(row){
   memberForm.reset()
   addressLookup++
   $('cepStatus').textContent=''
-  const [address]=row&&!$('openSecretary').hidden
-    ? await allRows('person_addresses','?person_id=eq.'+encodeURIComponent(row.id))
-    : []
+  phoneForm.hidden=true
+  phoneForm.reset()
+  showPersonPhone(null)
+  const [[address],phone]=row&&!$('openSecretary').hidden
+    ? await Promise.all([allRows('person_addresses','?person_id=eq.'+encodeURIComponent(row.id)),readPersonPhone(row.id)])
+    : [[],null]
+  showPersonPhone(phone)
+  field(memberForm,'phone').value=phone?formatPhone(phone):''
   loadedCep=address?.cep||''
   for(const key of addressKeys)field(memberForm,key).value=address?.[key]||''
   const formatted=addressKeys.map(key=>address?.[key]).filter(Boolean).join(' · ')
@@ -1414,6 +1478,8 @@ async function openPerson(row){
   if(secretary){
     const member=row&&['voter','inactive'].includes(row.relationship)
     const actions=member?['classify','leave','edit']:['admit']
+    phoneForm.hidden=!row||member
+    field(phoneForm,'phone').value=field(memberForm,'phone').value
     field(memberForm,'action').innerHTML=actions.map(action=>'<option value="'+action+'">'+membershipActions[action]+'</option>').join('')
     field(memberForm,'person').value=row?.full_name??$('peopleSearch').value.trim()
     field(memberForm,'born').value=row?.birth_date??''
@@ -1451,16 +1517,18 @@ $('peopleList').onclick=async event=>{
     const details=selectedPerson&&$('people-inline-'+row.id)
     if(!details||$('openSecretary').hidden)return
     try{
-      const [address]=await allRows('person_addresses','?person_id=eq.'+encodeURIComponent(row.id))
+      const [[address],phone]=await Promise.all([
+        allRows('person_addresses','?person_id=eq.'+encodeURIComponent(row.id)),readPersonPhone(row.id)
+      ])
       if(!details.isConnected)return
       const formatted=addressKeys.map(key=>address?.[key]).filter(Boolean).join(' · ')
-      if(formatted){
+      for(const value of [formatted?'Endereço — '+formatted:'',phone?'Telefone — '+formatPhone(phone):''].filter(Boolean)){
         const line=document.createElement('p')
-        line.textContent='Endereço — '+formatted
+        line.textContent=value
         details.append(line)
       }
     }catch(error){
-      if(details.isConnected)$('peopleMessage').textContent='Não foi possível carregar o endereço. '+error.message
+      if(details.isConnected)$('peopleMessage').textContent='Não foi possível carregar os dados de contato. '+error.message
     }
 
   }else seePerson(row)
@@ -1481,12 +1549,13 @@ memberForm.onsubmit=async event=>{
   button.disabled=true
   let saved=false
   try{
-    const id=await request('/rest/v1/rpc/pibrm_record_membership_address',{method:'POST',body:{
+    const id=await request('/rest/v1/rpc/pibrm_record_membership_contact',{method:'POST',body:{
       person:selectedPerson?.id??null,expected_version:selectedPerson?.version??null,action,
       person_name:name,born:data.get('born')||null,category:data.get('category')||null,
       effective_on:data.get('effective')||null,
       justification:data.get('admission')||data.get('exitReason')||data.get('reason')||null,
       minutes:data.get('minutes')||null,
+      phone_number:normalizePhone(data.get('phone')||''),
       address:action==='admit'||action==='edit'
         ? Object.fromEntries(addressKeys.map(key=>[key,key==='cep'?normalizeCep(data.get(key)||''):data.get(key)]))
         : null
@@ -1499,6 +1568,27 @@ memberForm.onsubmit=async event=>{
   }catch(error){
     if(error.status===401)logout('Sessão expirada. Entre novamente.')
     else $('peopleMessage').textContent=saved?'Registro salvo. Reabra a lista para atualizar a ficha.':'Não foi possível salvar. '+error.message
+  }finally{button.disabled=false;busy=false}
+}
+
+phoneForm.onsubmit=async event=>{
+  event.preventDefault()
+  if(busy||peopleMode!=='secretary'||!selectedPerson)return
+  const button=phoneForm.querySelector('button')
+  const input=field(phoneForm,'phone')
+  const person=selectedPerson.id
+  busy=true
+  button.disabled=true
+  try{
+    const phone=normalizePhone(input.value)
+    await request('/rest/v1/rpc/pibrm_set_person_phone',{method:'POST',body:{target_person:person,phone_number:phone}})
+    showPersonPhone(phone)
+    input.value=phone?formatPhone(phone):''
+    field(memberForm,'phone').value=input.value
+    $('peopleMessage').textContent='Telefone atualizado.'
+  }catch(error){
+    if(error.status===401)logout('Sessão expirada. Entre novamente.')
+    else $('peopleMessage').textContent='Não foi possível salvar o telefone. '+error.message
   }finally{button.disabled=false;busy=false}
 }
 
