@@ -2117,6 +2117,11 @@ $('ebdTabs').onclick=event=>{
   }else if(ebdLevel>=2&&(tab!=='ebdConfig'||ebdLevel===3))showEbdTab(tab)
 }
 
+function ebdRollVisitors(visitors){
+  return visitors.filter(p=>p.tracked!==false||p.present!==false)
+    .map(p=>({...p,present:p.present??true}))
+}
+
 function renderEbdMarks(){
   const alerts=$('ebdAbsenceAlerts')
   const absences=ebdRoll.absence_alerts||[]
@@ -2133,7 +2138,7 @@ function renderEbdMarks(){
   $('ebdVisitors').innerHTML=ebdRoll.visitors.map(p=>'<tr data-visitor="'+escape(p.id)+'"><td>'+escape(p.name)+'</td><td>'+
     '<input type="checkbox" data-visitor-presence aria-label="Presente?"'+(p.present?' checked':'')+'></td><td>'+
     check(p.bible,!p.present)+'</td><td><button type="button" data-remove-visitor="'+escape(p.id)+'">'+
-    (p.tracked?'Retirar da sala':'Remover')+'</button></td></tr>').join('')
+    (p.tracked?'Retirar da sala':'Remover desta chamada')+'</button></td></tr>').join('')
   ebdPeopleOptions()
 }
 
@@ -2147,7 +2152,7 @@ ebdLoad.onsubmit=event=>{
     if(room!==field(ebdLoad,'room').value||date!==field(ebdLoad,'date').value)return
     ebdRoll={room,date,...data,
       students:data.students.map(student=>({...student,present:student.present??true})),
-      visitors:data.visitors.map(p=>({...p,present:p.present??true}))}
+      visitors:ebdRollVisitors(data.visitors)}
     $('ebdNewVisitorFields').hidden=true
     $('ebdRollTitle').textContent=ebdData.rooms.find(item=>item.id===room)?.name+' · '+formatDate(date)
     field(ebdMarks,'offering').value=data.offering==null?'':decimal(Number(data.offering))
@@ -2236,7 +2241,7 @@ ebdMarks.onsubmit=event=>{
     const count=await ebdCall('save',{room,date,offering:amount,marks})
     if(ebdRoll?.room===room&&ebdRoll.date===date){
       const saved=await ebdCall('roll',{room,date})
-      if(ebdRoll?.room===room&&ebdRoll.date===date){ebdRoll={room,date,...saved};renderEbdMarks()}
+      if(ebdRoll?.room===room&&ebdRoll.date===date){ebdRoll={room,date,...saved,visitors:ebdRollVisitors(saved.visitors)};renderEbdMarks()}
     }
     $('ebdMessage').textContent=count?'Chamada salva. '+count+' matrícula(s) automática(s) a partir da próxima aula.':'Chamada salva.'
   })
