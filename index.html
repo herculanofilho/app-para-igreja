@@ -394,6 +394,12 @@
 <section id="integrationDetail" hidden>
 <h2 id="integrationName"></h2><p id="integrationContact"></p><p id="integrationDetailStatus" role="status"></p>
 <h3>Histórico de visitas</h3><ul id="integrationVisits"></ul>
+<form id="integrationDeleteForm" hidden>
+<label><span id="integrationDeleteReasonLabel">Justificativa da exclusão</span>
+<input name="reason" maxlength="500"></label>
+<button type="submit">Confirmar exclusão</button><button id="integrationCancelDelete" type="button">Cancelar</button>
+<p id="integrationDeleteStatus" role="status"></p>
+</form>
 <h3>Acompanhamento</h3>
 <form id="integrationFollowup">
 <label>Situação<select name="status"><option value="waiting">Aguardando contato</option>
@@ -405,7 +411,7 @@
 <div class="toolbar">
 <button id="integrationCongregant" type="button">Marcar como congregado</button>
 <button id="integrationForward" type="button">Encaminhar à Secretaria</button>
-<button id="integrationDelete" type="button">Excluir ficha de visitante</button>
+<button id="integrationDelete" type="button">Excluir ficha</button>
 </div>
 </section></div></main>
 <main id="myTithes" hidden>
@@ -1674,7 +1680,8 @@ phoneForm.onsubmit=async event=>{
 
 const integrationCall=(action,payload={})=>request('/rest/v1/rpc/pibrm_integration',{method:'POST',body:{action,payload}})
 const integrationStatuses={waiting:'Aguardando contato',following:'Em acompanhamento',archived:'Arquivado'}
-const integrationFollowup=$('integrationFollowup')
+const integrationFollowup=$('integrationFollowup'), integrationDeleteForm=$('integrationDeleteForm')
+let integrationDeletion=null
 const arrivalEventForm=$('arrivalEventForm'), arrivalCreate=$('integrationCreate')
 const arrivalSearch=$('arrivalSearch'), arrivalStatus=$('arrivalStatus')
 let arrivalEvent=null
@@ -1689,6 +1696,7 @@ function clearIntegration(){
   for(const id of ['integrationResults','integrationVisits','integrationStatus','integrationDetailStatus','integrationContact','integrationName','integrationRelationship'])$(id).replaceChildren()
   for(const id of ['integrationSearch','integrationFilter'])$(id).value=''
   integrationFollowup.reset()
+  resetIntegrationDeletion()
   resetArrivalSearch()
   showIntegrationView('arrivals')
   renderArrivalEvent()
@@ -1714,12 +1722,15 @@ async function loadIntegrationList(){
 }
 function renderIntegrationVisits(visits){
   $('integrationVisits').innerHTML=visits.length?visits.map(visit=>
-    '<li><strong>'+escape(formatDate(visit.date))+'</strong> · '+escape(visit.event)+'</li>').join(''):'<li>Nenhuma visita registrada.</li>'
+    '<li><strong>'+escape(formatDate(visit.date))+'</strong> · '+escape(visit.event)+
+    (admin()&&visit.id?' <button type="button" data-delete-visit="'+escape(visit.id)+'">Excluir visita</button>':'')+
+    '</li>').join(''):'<li>Nenhuma visita registrada.</li>'
 }
 async function openIntegrationPerson(id){
   const person=await integrationCall('detail',{person:id})
   if(!person)throw new Error('Ficha não encontrada.')
   integrationPerson=person
+  resetIntegrationDeletion()
   $('integrationDetailStatus').textContent=''
   $('integrationName').textContent=person.name
   $('integrationContact').textContent=person.phone?'Telefone — '+formatPhone(person.phone):''
@@ -1739,7 +1750,7 @@ async function openIntegrationPerson(id){
   $('integrationRelationship').textContent=relationship.join(' · ')
   $('integrationCongregant').hidden=person.relationship!=='visitor'
   $('integrationForward').hidden=!['visitor','congregant'].includes(person.relationship)||Boolean(person.forwarded_on)
-  $('integrationDelete').hidden=person.relationship!=='visitor'||Boolean(person.status)||person.visits.length>0
+  $('integrationDelete').hidden=!admin()||!['visitor','congregant'].includes(person.relationship)
   $('integrationDetail').hidden=false
 }
 async function runIntegration(work,status=$('integrationStatus')){
@@ -1805,13 +1816,14 @@ function renderArrivalSearch(){
   const name=normalizeName(arrivalSearch.value)
   const results=$('arrivalResults')
   results.replaceChildren()
-  const matches=name?integrationData.people.filter(person=>normalizeName(person.name).includes(name)):[]
-  const exact=matches.some(person=>normalizeName(person.name)===name)
+  const peopleWithMatchingName=name?integrationData.people.filter(person=>normalizeName(person.name).includes(name)):[]
+  const matches=peopleWithMatchingName.filter(person=>person.relationship==='visitor')
+  const exact=peopleWithMatchingName.some(person=>normalizeName(person.name)===name)
   $('arrivalOpenRegister').hidden=!arrivalEvent||name.length<3||exact||!arrivalCreate.hidden
   if(!name)return
   if(!matches.length){
     const empty=document.createElement('li')
-    empty.textContent='Nenhuma ficha encontrada.'
+    empty.textContent=exact?'Já existe uma ficha em Gente com esse nome.':'Nenhum visitante encontrado.'
     results.append(empty)
     return
   }
@@ -1884,7 +1896,7 @@ $('arrivalResults').onclick=event=>{
   const button=event.target.closest('[data-person]')
   if(!button||!arrivalEvent||busy)return
   const person=integrationData.people.find(item=>item.id===button.dataset.person)
-  if(!person)return
+  if(person?.relationship!=='visitor')return
   runIntegration(async()=>{
     try{
       await integrationCall('visit',{...arrivalEvent,person:person.id})
@@ -1892,11 +1904,16 @@ $('arrivalResults').onclick=event=>{
       if(!error.message.includes('Essa visita já foi registrada.'))throw error
     }
     if(!person.last_visit||person.last_visit<arrivalEvent.date)person.last_visit=arrivalEvent.date
-    if(integrationPerson?.id===person.id&&!integrationPerson.visits.some(visit=>
-      visit.date===arrivalEvent.date&&normalizeName(visit.event)===normalizeName(arrivalEvent.event))){
-      integrationPerson.visits.push({date:arrivalEvent.date,event:arrivalEvent.event})
-      integrationPerson.visits.sort((a,b)=>b.date.localeCompare(a.date))
-      renderIntegrationVisits(integrationPerson.visits)
+    if(integrationPerson?.id===person.id){
+      try{
+        const detail=await integrationCall('detail',{person:person.id})
+        integrationPerson.visits=detail.visits
+        renderIntegrationVisits(detail.visits)
+      }catch(error){
+        if(error.status===401)throw error
+        integrationPerson=null
+        $('integrationDetail').hidden=true
+      }
     }
     renderIntegrationList()
     arrivalSaved(person.id,person.name)
@@ -1924,14 +1941,8 @@ const changeIntegration=(action,payload,message)=>runIntegration(async()=>{
   if(!integrationPerson)return
   const id=integrationPerson.id
   await integrationCall(action,{person:id,...payload})
-  if(action==='delete'){
-    integrationPerson=null
-    $('integrationDetail').hidden=true
-    $('integrationStatus').textContent=message
-  }else{
-    await openIntegrationPerson(id)
-    $('integrationDetailStatus').textContent=message
-  }
+  await openIntegrationPerson(id)
+  $('integrationDetailStatus').textContent=message
   await loadIntegrationList()
 },$('integrationDetailStatus'))
 integrationFollowup.onsubmit=event=>{
@@ -1940,10 +1951,65 @@ integrationFollowup.onsubmit=event=>{
 }
 for(const [id,action,question,message] of [
   ['integrationCongregant','congregant','Marcar esta pessoa como congregado?','Vínculo atualizado.'],
-  ['integrationForward','forward','Encaminhar a ficha à Secretaria para acompanhar a admissão?','Ficha encaminhada à Secretaria.'],
-  ['integrationDelete','delete','Excluir definitivamente esta ficha de visitante?','Ficha excluída.']
+  ['integrationForward','forward','Encaminhar a ficha à Secretaria para acompanhar a admissão?','Ficha encaminhada à Secretaria.']
 ]){
   $(id).onclick=()=>{if(!busy&&window.confirm(question))changeIntegration(action,{},message)}
+}
+function resetIntegrationDeletion(){
+  integrationDeletion=null
+  integrationDeleteForm.reset()
+  integrationDeleteForm.hidden=true
+  $('integrationDeleteStatus').textContent=''
+}
+function prepareIntegrationDeletion(visit){
+  if(busy||!admin()||!integrationPerson)return
+  integrationDeletion={person:integrationPerson.id,visit}
+  const requiresReason=Boolean(visit)||integrationPerson.visits.length>0
+  integrationDeleteForm.reset()
+  field(integrationDeleteForm,'reason').required=requiresReason
+  $('integrationDeleteReasonLabel').textContent=visit
+    ? 'Justificativa para excluir a visita de '+formatDate(visit.date)+' · '+visit.event
+    : 'Justificativa para excluir a ficha inteira'+(requiresReason?' e suas visitas':' (opcional)')
+  $('integrationDeleteStatus').textContent=''
+  integrationDeleteForm.hidden=false
+  integrationDeleteForm.scrollIntoView({block:'nearest'})
+}
+$('integrationDelete').onclick=()=>prepareIntegrationDeletion(null)
+$('integrationVisits').onclick=event=>{
+  const id=event.target.closest('[data-delete-visit]')?.dataset.deleteVisit
+  const visit=integrationPerson?.visits.find(item=>item.id===id)
+  if(visit)prepareIntegrationDeletion(visit)
+}
+$('integrationCancelDelete').onclick=resetIntegrationDeletion
+integrationDeleteForm.onsubmit=event=>{
+  event.preventDefault()
+  const target=integrationDeletion
+  if(busy||!admin()||!target||integrationPerson?.id!==target.person)return
+  const reason=field(integrationDeleteForm,'reason').value.trim()
+  const status=$('integrationDeleteStatus')
+  if(field(integrationDeleteForm,'reason').required&&!reason){
+    status.textContent='Informe a justificativa da exclusão.'
+    return
+  }
+  const confirmed=window.confirm(target.visit?'Excluir esta visita?':'Excluir definitivamente esta ficha e seu histórico na Integração?')
+  if(!confirmed)return
+  runIntegration(async()=>{
+    await integrationCall(target.visit?'delete_visit':'delete',{person:target.person,visit:target.visit?.id,reason})
+    if(!target.visit||(arrivalEvent?.date===target.visit.date&&normalizeName(arrivalEvent.event)===normalizeName(target.visit.event))){
+      arrivals.delete(target.person)
+    }
+    resetIntegrationDeletion()
+    if(target.visit){
+      await openIntegrationPerson(target.person)
+      $('integrationDetailStatus').textContent='Visita excluída.'
+    }else{
+      integrationPerson=null
+      $('integrationDetail').hidden=true
+      $('integrationStatus').textContent='Ficha excluída.'
+    }
+    await loadIntegrationList()
+    renderArrivalSearch()
+  },status)
 }
 async function loadIntegrationReferrals(){
   const rows=await integrationCall('referrals')
