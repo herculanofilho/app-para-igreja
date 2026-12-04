@@ -1478,6 +1478,11 @@ function clearMyArea(){
   $('myTithesTotal').hidden=$('myTithesHelp').hidden=true
   showMyAreaTab('myAreaInbox')
 }
+function myAreaNoticeTitle(notice){
+  if(notice.kind==='membership')return 'Sua situação na igreja mudou para '+(notice.membership_status==='active'?'Ativo':'Inativo')
+  if(notice.kind==='tithe')return 'Dízimo registrado'
+  return 'Falta registrada na EBD'+(notice.class?' · '+escape(notice.class):'')
+}
 function renderMyAreaNotices(){
   const badge=$('myAreaBadge'), count=myAreaNotices.length
   badge.textContent=count>99?'99+':String(count)
@@ -1485,7 +1490,7 @@ function renderMyAreaNotices(){
   $('openMyArea').setAttribute('aria-label',count?'Minha Área, '+count+(count===1?' notificação não lida':' notificações não lidas'):'Minha Área')
   $('myAreaNotices').innerHTML=myAreaNotices.map(notice=>
     '<li><button type="button" data-my-notice="'+escape(notice.id)+'">'+
-    (notice.kind==='tithe'?'Dízimo registrado':'Falta registrada na EBD'+(notice.class?' · '+escape(notice.class):''))+
+    myAreaNoticeTitle(notice)+
     '<small>'+escape(formatDate(notice.date))+'</small></button></li>').join('')
 }
 async function refreshMyAreaBadge(){
@@ -1584,10 +1589,11 @@ $('myAreaNotices').onclick=event=>{
   const notice=myAreaNotices.find(item=>item.id===id)
   if(!notice||busy)return
   const absence=notice.kind==='absence'
-  showMyAreaTab(absence?'myAreaAbsences':'myTithes')
+  const membership=notice.kind==='membership'
+  if(!membership)showMyAreaTab(absence?'myAreaAbsences':'myTithes')
   runMyArea(async()=>{
-    if(!absence)$('myTithesMonth').value=notice.date.slice(0,7)
-    const message=await (absence?loadMyAbsences():loadMyTithes())
+    if(notice.kind==='tithe')$('myTithesMonth').value=notice.date.slice(0,7)
+    const message=membership?'':await (absence?loadMyAbsences():loadMyTithes())
     if(message===myAreaUnlinked)return message
     await myAreaCall('read_notification',{id})
     myAreaNotices=myAreaNotices.filter(item=>item.id!==id)
