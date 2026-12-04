@@ -195,14 +195,15 @@
 #attendanceSheet th:first-child,#attendanceSheet td:first-child{text-align:center;padding-inline:2px}
 #attendanceSheet td{height:38px}
 @media screen and (max-width:650px){
+  #peopleArea #secretaryTabs{grid-template-columns:repeat(2,minmax(0,1fr))}
   #attendanceForm{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch}
   #attendanceSheet{padding:10px}
   #attendanceSheet :is(td,th){padding:5px 3px;font-size:12px}
 }
 @media print{
-  body:has(#peopleArea:not([hidden]) #attendanceSheet:not([hidden])) > :not(#peopleArea){display:none!important}
-  body:has(#peopleArea:not([hidden]) #attendanceSheet:not([hidden])) #peopleArea > :not(#attendanceSection){display:none!important}
-  body:has(#peopleArea:not([hidden]) #attendanceSheet:not([hidden])) #attendanceSection{display:block!important;border:0;padding:0;margin:0}
+  body:has(#peopleArea:not([hidden]) #attendanceSection:not([hidden]) #attendanceSheet:not([hidden])) > :not(#peopleArea){display:none!important}
+  body:has(#peopleArea:not([hidden]) #attendanceSection:not([hidden]) #attendanceSheet:not([hidden])) #peopleArea > :not(#attendanceSection){display:none!important}
+  body:has(#peopleArea:not([hidden]) #attendanceSection:not([hidden]) #attendanceSheet:not([hidden])) #attendanceSection{display:block!important;border:0;padding:0;margin:0}
   #attendanceSection > :not(#attendanceSheet){display:none!important}
   #attendanceSheet{margin:0;padding:0;border:0;color:black;font-size:10pt}
   #attendanceSheet thead{display:table-header-group}
@@ -274,34 +275,23 @@
 </div><p id="moduleMessage" role="status"></p></section></main>
 <main id="peopleArea" hidden>
 <button class="goModules">Voltar aos módulos</button>
+<section id="secretaryNavigation" hidden>
+<h2>Secretaria</h2>
+<div id="secretaryTabs" class="toolbar" aria-label="Seções da Secretaria">
+<button type="button" data-secretary-tab="members" aria-pressed="true" aria-controls="secretaryMembers">Membros</button>
+<button type="button" data-secretary-tab="attendance" aria-pressed="false" aria-controls="attendanceSection">Lista de presença</button>
+</div>
+</section>
+<div id="secretaryMembers">
 <section>
 <h2 id="peopleTitle">Gente</h2>
 <div class="toolbar">
 <label>Buscar por nome<input id="peopleSearch" type="search"></label>
 <label id="peopleFilterLabel" hidden>Vínculo<select id="peopleFilter"></select></label>
 <button id="newMember" type="button" class="primary" hidden>Cadastrar membro</button>
-<button id="openAttendance" type="button" aria-controls="attendanceSection" aria-expanded="false" hidden>Lista de presença</button>
 </div>
 <p id="peopleMessage" role="status"></p>
 <div id="peopleList" class="scroll"></div>
-</section>
-<section id="attendanceSection" hidden aria-labelledby="attendanceTitle">
-<h2 id="attendanceTitle">Lista de presença</h2>
-<form id="attendanceForm">
-<label>Data da sessão<input name="date" type="date" required></label>
-<label>Tipo de sessão<select name="type" required>
-<option value="ordinary">Ordinária</option>
-<option value="extraordinary">Extraordinária</option>
-<option value="general">Assembleia Geral</option>
-</select></label>
-<button class="primary">Gerar lista</button>
-</form>
-<div class="toolbar">
-<button id="printAttendance" type="button" hidden>Imprimir</button>
-<button id="downloadAttendance" type="button" hidden>Baixar PDF</button>
-</div>
-<p id="attendanceStatus" role="status"></p>
-<div id="attendanceSheet" hidden></div>
 </section>
 <section id="integrationReferrals" hidden>
 <h2>Encaminhamentos da Integração</h2><ul id="integrationReferralsList"></ul>
@@ -344,6 +334,25 @@
 </form>
 <form id="personPhoneForm" hidden><label>Telefone com DDD (opcional)<input name="phone" type="tel" autocomplete="tel-national" maxlength="22" placeholder="(85) 99999-9999"></label><button>Salvar telefone</button></form>
 <div id="personHistory"></div>
+</section>
+</div>
+<section id="attendanceSection" hidden aria-labelledby="attendanceTitle">
+<h2 id="attendanceTitle">Lista de presença</h2>
+<form id="attendanceForm">
+<label>Data da sessão<input name="date" type="date" required></label>
+<label>Tipo de sessão<select name="type" required>
+<option value="ordinary">Ordinária</option>
+<option value="extraordinary">Extraordinária</option>
+<option value="general">Assembleia Geral</option>
+</select></label>
+<button class="primary">Gerar lista</button>
+</form>
+<div class="toolbar">
+<button id="printAttendance" type="button" hidden>Imprimir</button>
+<button id="downloadAttendance" type="button" hidden>Baixar PDF</button>
+</div>
+<p id="attendanceStatus" role="status"></p>
+<div id="attendanceSheet" hidden></div>
 </section>
 </main>
 <main id="ebdArea" hidden>
@@ -1658,8 +1667,8 @@ field(memberForm,'cep').onblur=()=>{
 let peopleMode, peopleRows=[], selectedPerson
 
 function clearPeople(){
-  $('attendanceSection').hidden=true
-  $('openAttendance').setAttribute('aria-expanded','false')
+  $('secretaryNavigation').hidden=true
+  showSecretaryTab('members')
   clearAttendance()
   peopleRows=[]
   selectedPerson=null
@@ -1693,12 +1702,16 @@ function clearAttendance(){
   attendanceSheet.replaceChildren()
   attendanceStatus.textContent=''
 }
-$('openAttendance').onclick=()=>{
-  if(busy||peopleMode!=='secretary')return
-  const section=$('attendanceSection')
-  section.hidden=!section.hidden
-  $('openAttendance').setAttribute('aria-expanded',String(!section.hidden))
-  if(!section.hidden)section.scrollIntoView({block:'start'})
+function showSecretaryTab(tab){
+  $('secretaryMembers').hidden=tab!=='members'
+  $('attendanceSection').hidden=tab!=='attendance'
+  for(const button of $('secretaryTabs').querySelectorAll('[data-secretary-tab]')){
+    button.setAttribute('aria-pressed',String(button.dataset.secretaryTab===tab))
+  }
+}
+$('secretaryTabs').onclick=event=>{
+  const tab=event.target.closest('[data-secretary-tab]')?.dataset.secretaryTab
+  if(tab&&!busy&&peopleMode==='secretary')showSecretaryTab(tab)
 }
 attendanceForm.oninput=clearAttendance
 attendanceForm.onsubmit=async event=>{
@@ -1835,8 +1848,8 @@ async function openPeople(mode){
     clearPeople()
     peopleMode=mode
     const secretary=mode==='secretary'
-    $('peopleTitle').textContent=secretary?'Secretaria › Membros':'Gente'
-    $('newMember').hidden=$('openAttendance').hidden=!secretary
+    $('peopleTitle').textContent=secretary?'Membros':'Gente'
+    $('secretaryNavigation').hidden=$('newMember').hidden=!secretary
     $('attendanceForm').reset()
     field($('attendanceForm'),'date').value=integrationToday()
     $('peopleFilterLabel').hidden=!secretary
