@@ -214,6 +214,10 @@
 }
 #openMyArea{position:relative;padding-right:56px}
 #myAreaBadge{position:absolute;top:8px;right:8px;display:grid;place-items:center;min-width:26px;height:26px;padding:0 5px;border-radius:50px;background:#ad2340;color:#fff;font-size:13px;font-weight:700}
+#myAreaUserName{font-size:clamp(1.35rem,4vw,1.8rem);font-weight:700;color:var(--deep);margin:0 0 7px;overflow-wrap:anywhere}
+#myAreaMemberStatus{display:inline-block;margin:0 0 14px;padding:4px 10px;border:1px solid #c9d8cc;border-radius:3px;background:#eef3ef;color:#273b31;font-size:.9rem;font-weight:700}
+#myAreaMemberStatus[data-state=active]{background:#d9f4e1;border-color:#aacfb4;color:#145233}
+#myAreaMemberStatus[data-state=inactive]{background:#fde3e7;border-color:#e6aeb9;color:#8c1836}
 #myAreaNotices{padding:0;list-style:none}
 #myAreaNotices button{width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}
 #myAreaNotices li+li{margin-top:8px}
@@ -513,6 +517,8 @@
 <main id="myArea" hidden>
 <button class="goModules">Voltar aos módulos</button>
 <section><h2>Minha Área</h2>
+<p id="myAreaUserName"></p>
+<p id="myAreaMemberStatus" hidden></p>
 <div class="toolbar" id="myAreaTabs" aria-label="Minha Área">
 <button type="button" data-my-tab="myAreaInbox" aria-controls="myAreaInbox" aria-pressed="true">Notificações</button>
 <button type="button" data-my-tab="myAreaAbsences" aria-controls="myAreaAbsences" aria-pressed="false">Minhas Faltas</button>
@@ -1466,7 +1472,8 @@ function clearMyArea(){
   $('myAreaProfileForm').hidden=true
   myAreaProfileForm.reset()
   myAreaVersion=null
-  for(const id of ['myAreaEmail','myAreaStatus','myAreaInboxStatus','myAreaNotices','ebdMyAbsences','myTithesRows'])$(id).replaceChildren()
+  $('myAreaMemberStatus').hidden=true
+  for(const id of ['myAreaUserName','myAreaMemberStatus','myAreaEmail','myAreaStatus','myAreaInboxStatus','myAreaNotices','ebdMyAbsences','myTithesRows'])$(id).replaceChildren()
   $('myTithesTotal').querySelector('strong').textContent=''
   $('myTithesTotal').hidden=$('myTithesHelp').hidden=true
   showMyAreaTab('myAreaInbox')
@@ -1525,7 +1532,17 @@ async function loadMyTithes(){
       result.rows.map(row=>'<tr><td>'+escape(formatDate(row.date))+'</td><td class="money">'+money(Number(row.cents))+'</td></tr>').join('')+'</tbody></table>'
     : '<p>Nenhum dízimo registrado em seu nome neste mês.</p>'
 }
+function renderMyAreaIdentity(profile){
+  $('myAreaUserName').textContent=profile?.name||account?.display_name||''
+  const label=$('myAreaMemberStatus')
+  const relationship=profile?.linked?profile.relationship:null
+  const state=relationship==='voter'?'active':memberCategories.includes(relationship)?'inactive':''
+  label.dataset.state=state
+  label.textContent=state==='active'?'Ativo':state==='inactive'?'Inativo':relationshipNames[relationship]||''
+  label.hidden=!label.textContent
+}
 function renderMyAreaProfile(profile){
+  renderMyAreaIdentity(profile)
   myAreaVersion=profile.version
   $('myAreaEmail').textContent=profile.email||''
   myAreaProfileForm.hidden=!profile.linked
@@ -1544,8 +1561,10 @@ $('openMyArea').onclick=()=>{
   $('myArea').hidden=false
   $('myTithesMonth').value=currentMonth()
   showMyAreaTab('myAreaInbox')
+  renderMyAreaIdentity()
   renderMyAreaNotices()
   refreshMyAreaBadge()
+  runMyArea(async()=>{ renderMyAreaIdentity(await myAreaCall('profile')) })
 }
 $('myAreaTabs').onclick=event=>{
   const tab=event.target.closest('[data-my-tab]')?.dataset.myTab
