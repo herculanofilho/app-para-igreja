@@ -184,6 +184,20 @@
 #closeForm,#reopenForm{align-items:end}
 #myTithesTotal strong{display:block;font-size:1.65rem}
 #myTithesRows{max-width:38rem}
+#openMyArea{position:relative;padding-right:56px}
+#myAreaBadge{position:absolute;top:8px;right:8px;display:grid;place-items:center;min-width:26px;height:26px;padding:0 5px;border-radius:50px;background:#ad2340;color:#fff;font-size:13px;font-weight:700}
+#myAreaNotices{padding:0;list-style:none}
+#myAreaNotices button{width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}
+#myAreaNotices li+li{margin-top:8px}
+#myAreaProfileForm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;max-width:46rem}
+#myAreaProfileForm fieldset{grid-column:1/-1;display:grid;min-width:0;gap:10px;border:1px solid #c9d8cc;border-radius:8px;padding:12px}
+#myAreaProfileForm :is(input,button),#myArea input:is([type=date],[type=month]){min-width:0;max-width:100%;box-sizing:border-box}
+#ebdMyAbsences article:focus{outline:2px solid #a46100;outline-offset:3px}
+@media screen and (max-width:650px){
+  #myAreaProfileForm,#myArea .toolbar:not(#myAreaTabs),#ebdMyAbsences form{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch}
+  #myAreaTabs{gap:6px}
+  #myArea input:is([type=date],[type=month]){display:block;width:100%}
+}
 @media screen and (max-width:650px){
   #titheFields,#closeForm,#reopenForm{display:grid;grid-template-columns:minmax(0,1fr)}
 }
@@ -229,7 +243,7 @@
 <button id="openIntegration" hidden>Integração<small>Visitas e acompanhamento</small></button>
 <button id="openSecretary" hidden>Secretaria<small>Gestão do quadro oficial de membros</small></button>
 <button id="openTreasury" hidden>Tesouraria<small>Lançamentos e relatórios financeiros</small></button>
-<button id="openMyTithes" hidden>Meus Dízimos<small>Consulte seus lançamentos</small></button>
+<button id="openMyArea" hidden>Minha Área<small>Faltas, dízimos e dados pessoais</small><span id="myAreaBadge" aria-hidden="true" hidden></span></button>
 <button id="openUsers" hidden>Gestão de Usuários<small>Perfis e permissões de acesso</small></button>
 </div><p id="moduleMessage" role="status"></p></section></main>
 <main id="peopleArea" hidden>
@@ -284,13 +298,12 @@
 <section><h2>Escola Bíblica Dominical</h2>
 <div class="toolbar" id="ebdTabs">
 <button data-ebd-tab="ebdRoll" aria-pressed="true">Chamada</button>
-<button type="button" data-ebd-tab="ebdAbsenceArea">Minhas faltas</button>
+<button type="button" data-ebd-tab="ebdAbsenceArea">Justificativas</button>
 <button data-ebd-tab="ebdReport">Relatórios</button>
 <button id="ebdConfigTab" data-ebd-tab="ebdConfig" hidden>Configuração</button>
 </div><p id="ebdMessage" role="status"></p></section>
 <section id="ebdAbsenceArea" hidden>
-<section><h2>Minhas faltas na EBD</h2><div id="ebdMyAbsences"></div></section>
-<section id="ebdReviewSection" hidden><h2>Justificativas pendentes</h2><div id="ebdPendingAbsences"></div></section>
+<h2>Justificativas pendentes</h2><div id="ebdPendingAbsences"></div>
 <p id="ebdJustifyStatus" role="status"></p>
 </section>
 <section id="ebdRoll" hidden>
@@ -434,12 +447,38 @@
 <button id="integrationDelete" type="button">Excluir ficha</button>
 </div>
 </section></div></main>
-<main id="myTithes" hidden>
-<div class="toolbar"><button class="goModules">Voltar aos módulos</button></div>
-<section><h2>Meus Dízimos</h2>
+<main id="myArea" hidden>
+<button class="goModules">Voltar aos módulos</button>
+<section><h2>Minha Área</h2>
+<div class="toolbar" id="myAreaTabs" aria-label="Minha Área">
+<button type="button" data-my-tab="myAreaInbox" aria-controls="myAreaInbox" aria-pressed="true">Notificações</button>
+<button type="button" data-my-tab="myAreaAbsences" aria-controls="myAreaAbsences" aria-pressed="false">Minhas Faltas</button>
+<button type="button" data-my-tab="myTithes" aria-controls="myTithes" aria-pressed="false">Meus Dízimos</button>
+<button type="button" data-my-tab="myAreaProfile" aria-controls="myAreaProfile" aria-pressed="false">Dados Pessoais</button>
+</div><p id="myAreaStatus" role="status"></p></section>
+<section id="myAreaInbox"><h3>Notificações</h3><p id="myAreaInboxStatus" role="status"></p><ul id="myAreaNotices"></ul></section>
+<section id="myAreaAbsences" hidden><h3>Minhas Faltas na EBD</h3><div id="ebdMyAbsences"></div></section>
+<section id="myAreaProfile" hidden><h3>Dados Pessoais</h3>
+<p>E-mail de acesso <strong id="myAreaEmail"></strong></p>
+<form id="myAreaProfileForm" hidden>
+<label>Nome completo<input name="name" required minlength="2" maxlength="150" autocomplete="name"></label>
+<label>Data de nascimento<input name="born" type="date" autocomplete="bday"></label>
+<label>Telefone com DDD<input name="phone" type="tel" autocomplete="tel-national" maxlength="22"></label>
+<fieldset><legend>Endereço (opcional)</legend>
+<label>CEP<input name="cep" inputmode="numeric" pattern="[0-9]{5}-?[0-9]{3}" maxlength="9" placeholder="00000-000"></label>
+<label>Logradouro<input name="street" maxlength="150"></label>
+<label>Número<input name="number" maxlength="30"></label>
+<label>Complemento<input name="complement" maxlength="100"></label>
+<label>Bairro<input name="district" maxlength="100"></label>
+<label>Cidade<input name="city" maxlength="100"></label>
+<label>UF<input name="uf" maxlength="2" pattern="[A-Za-z]{2}"></label>
+</fieldset>
+<button class="primary">Salvar dados pessoais</button></form>
+</section>
+<section id="myTithes" hidden><h3>Meus Dízimos</h3>
 <div class="toolbar"><label>Mês de referência<input id="myTithesMonth" type="month" required></label></div>
 <p id="myTithesTotal" hidden>Total registrado no mês<strong></strong></p>
-<div id="myTithesRows"></div><p id="myTithesStatus" role="status"></p>
+<div id="myTithesRows"></div>
 <p id="myTithesHelp" hidden>Se você fez uma contribuição e ela ainda não aparece, fale com a Tesouraria.</p>
 </section></main>
 <main id="workspace" hidden>
@@ -1341,54 +1380,153 @@ for(const [id,close] of [['closeForm',true],['reopenForm',false]]){
   }
 }
 
-function clearMyTithes(){
-  $('myTithes').hidden=true
-  $('myTithesRows').replaceChildren()
-  $('myTithesStatus').textContent=''
+const myAreaCall=(action,payload={})=>request('/rest/v1/rpc/pibrm_my_area',{method:'POST',body:{action,payload}})
+const myAreaProfileForm=$('myAreaProfileForm')
+const myAreaUnlinked='Sua conta ainda não está vinculada a uma ficha em Gente. Procure a Secretaria.'
+let myAreaNotices=[], myAreaVersion=null, myAreaBadgeRequest=0;
+function showMyAreaTab(tab){
+  for(const button of $('myAreaTabs').querySelectorAll('[data-my-tab]')){
+    const active=button.dataset.myTab===tab
+    button.setAttribute('aria-pressed',String(active))
+    $(button.dataset.myTab).hidden=!active
+  }
+  $('myAreaStatus').textContent=''
+}
+function clearMyArea(){
+  $('myArea').hidden=true
+  $('myAreaProfileForm').hidden=true
+  myAreaProfileForm.reset()
+  myAreaVersion=null
+  for(const id of ['myAreaEmail','myAreaStatus','myAreaInboxStatus','myAreaNotices','ebdMyAbsences','myTithesRows'])$(id).replaceChildren()
   $('myTithesTotal').querySelector('strong').textContent=''
   $('myTithesTotal').hidden=$('myTithesHelp').hidden=true
+  showMyAreaTab('myAreaInbox')
 }
-async function loadMyTithes(){
-  const selected=$('myTithesMonth').value
-  if(!selected||busy)return
-  const control=$('myTithesMonth')
-  busy=true
-  control.disabled=true
-  $('myTithesRows').replaceChildren()
-  $('myTithesTotal').hidden=$('myTithesHelp').hidden=true
-  $('myTithesStatus').textContent='Carregando…'
+function renderMyAreaNotices(){
+  const badge=$('myAreaBadge'), count=myAreaNotices.length
+  badge.textContent=count>99?'99+':String(count)
+  badge.hidden=!count
+  $('openMyArea').setAttribute('aria-label',count?'Minha Área, '+count+(count===1?' notificação não lida':' notificações não lidas'):'Minha Área')
+  $('myAreaNotices').innerHTML=myAreaNotices.map(notice=>
+    '<li><button type="button" data-my-notice="'+escape(notice.id)+'">'+
+    (notice.kind==='tithe'?'Dízimo registrado':'Falta registrada na EBD'+(notice.class?' · '+escape(notice.class):''))+
+    '<small>'+escape(formatDate(notice.date))+'</small></button></li>').join('')
+}
+async function refreshMyAreaBadge(){
+  if(!account)return
+  const session=token, current=++myAreaBadgeRequest
   try{
-    const result=await myTithesFor(selected)
-    if(!result.linked){
-      $('openMyTithes').hidden=true
-      $('myTithesStatus').textContent='Peça ao administrador para vincular sua conta à sua ficha em Gente.'
-      return
-    }
-    const total=result.rows.reduce((sum,row)=>sum+Number(row.cents),0)
-    $('myTithesTotal').querySelector('strong').textContent=money(total)
-    $('myTithesTotal').hidden=$('myTithesHelp').hidden=false
-    $('myTithesRows').innerHTML=result.rows.length
-      ? '<table><thead><tr><th>Data</th><th class="money">Valor</th></tr></thead><tbody>'+
-        result.rows.map(row=>'<tr><td>'+escape(formatDate(row.date))+'</td><td class="money">'+money(Number(row.cents))+'</td></tr>').join('')+
-        '</tbody></table>'
-      : '<p>Nenhum dízimo registrado em seu nome neste mês.</p>'
-    $('myTithesStatus').textContent=''
+    const inbox=await myAreaCall('notifications')
+    if(token!==session||current!==myAreaBadgeRequest)return
+    myAreaNotices=inbox.rows
+    renderMyAreaNotices()
+    $('myAreaInboxStatus').textContent=!inbox.linked?myAreaUnlinked:
+      myAreaNotices.length?'':'Nenhuma notificação nova.'
+  }catch(error){
+    if(token!==session||current!==myAreaBadgeRequest)return
+    $('myAreaInboxStatus').textContent='Não foi possível consultar as notificações. '+error.message
+  }
+}
+async function runMyArea(task){
+  if(busy)return
+  busy=true
+  const status=$('myAreaStatus')
+  status.textContent='Carregando.'
+  try{
+    status.textContent=await task()||''
   }catch(error){
     if(error.status===401)logout('Sessão expirada. Entre novamente.')
-    else $('myTithesStatus').textContent='Não foi possível consultar os dízimos. '+error.message
-  }finally{busy=false;control.disabled=false}
+    else status.textContent=error.message
+  }finally{busy=false}
 }
-$('openMyTithes').onclick=()=>{
+async function loadMyTithes(){
+  $('myTithesRows').replaceChildren()
+  $('myTithesTotal').hidden=$('myTithesHelp').hidden=true
+  const control=$('myTithesMonth')
+  control.disabled=true
+  let result
+  try{result=await myTithesFor(control.value)}
+  finally{control.disabled=false}
+  if(!result.linked)return myAreaUnlinked
+  const total=result.rows.reduce((sum,row)=>sum+Number(row.cents),0)
+  $('myTithesTotal').querySelector('strong').textContent=money(total)
+  $('myTithesTotal').hidden=$('myTithesHelp').hidden=false
+  $('myTithesRows').innerHTML=result.rows.length
+    ? '<table><thead><tr><th>Data</th><th class="money">Valor</th></tr></thead><tbody>'+
+      result.rows.map(row=>'<tr><td>'+escape(formatDate(row.date))+'</td><td class="money">'+money(Number(row.cents))+'</td></tr>').join('')+'</tbody></table>'
+    : '<p>Nenhum dízimo registrado em seu nome neste mês.</p>'
+}
+function renderMyAreaProfile(profile){
+  myAreaVersion=profile.version
+  $('myAreaEmail').textContent=profile.email||''
+  myAreaProfileForm.hidden=!profile.linked
+  if(!profile.linked)return myAreaUnlinked
+  const values={name:profile.name,born:profile.born,phone:profile.phone?formatPhone(profile.phone):'',...profile.address}
+  for(const name of ['name','born','phone',...addressKeys])field(myAreaProfileForm,name).value=values[name]||''
+  field(myAreaProfileForm,'born').max=integrationToday()
+}
+const loadMyAreaProfile=async()=>{
+  myAreaProfileForm.hidden=true
+  return renderMyAreaProfile(await myAreaCall('profile'))
+}
+$('openMyArea').onclick=()=>{
   if(busy)return
-  $('myTithesMonth').value=currentMonth()
   $('modules').hidden=true
-  $('myTithes').hidden=false
-  loadMyTithes()
+  $('myArea').hidden=false
+  $('myTithesMonth').value=currentMonth()
+  showMyAreaTab('myAreaInbox')
+  renderMyAreaNotices()
+  refreshMyAreaBadge()
+}
+$('myAreaTabs').onclick=event=>{
+  const tab=event.target.closest('[data-my-tab]')?.dataset.myTab
+  if(!tab||busy)return
+  showMyAreaTab(tab)
+  if(tab==='myAreaInbox')refreshMyAreaBadge()
+  if(tab==='myAreaAbsences')runMyArea(loadMyAbsences)
+  if(tab==='myTithes')runMyArea(loadMyTithes)
+  if(tab==='myAreaProfile')runMyArea(loadMyAreaProfile)
 }
 $('myTithesMonth').onchange=()=>{
   if(!$('myTithesMonth').value)$('myTithesMonth').value=currentMonth()
-  loadMyTithes()
+  runMyArea(loadMyTithes)
 }
+$('myAreaNotices').onclick=event=>{
+  const id=event.target.closest('[data-my-notice]')?.dataset.myNotice
+  const notice=myAreaNotices.find(item=>item.id===id)
+  if(!notice||busy)return
+  const absence=notice.kind==='absence'
+  showMyAreaTab(absence?'myAreaAbsences':'myTithes')
+  runMyArea(async()=>{
+    if(!absence)$('myTithesMonth').value=notice.date.slice(0,7)
+    const message=await (absence?loadMyAbsences():loadMyTithes())
+    if(message===myAreaUnlinked)return message
+    await myAreaCall('read_notification',{id})
+    myAreaNotices=myAreaNotices.filter(item=>item.id!==id)
+    renderMyAreaNotices()
+    await refreshMyAreaBadge()
+    if(absence){
+      const item=[...$('ebdMyAbsences').querySelectorAll('article')].find(row=>row.dataset.room===notice.room&&row.dataset.date===notice.date)
+      if(item)item.focus()
+    }
+    return message
+  })
+}
+myAreaProfileForm.onsubmit=event=>{
+  event.preventDefault()
+  runMyArea(async()=>{
+    const data=new FormData(myAreaProfileForm)
+    const profile=await myAreaCall('save_profile',{
+      version:myAreaVersion,name:data.get('name').trim(),born:data.get('born'),
+      phone:normalizePhone(data.get('phone')||''),
+      address:Object.fromEntries(addressKeys.map(key=>[key,key==='cep'?normalizeCep(data.get(key)||''):data.get(key)]))
+    })
+    return renderMyAreaProfile(profile)||'Dados pessoais salvos.'
+  })
+}
+window.addEventListener('focus',()=>{
+  if(!busy&&!$('modules').hidden)refreshMyAreaBadge()
+})
 
 const relationshipNames = {
   visitor:'Visitante', congregant:'Congregado', voter:'Membro votante',
@@ -2175,19 +2313,15 @@ $('openEbd').onclick=()=>runEbd(async()=>{
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Fortaleza'}).format(new Date())
   field(ebdLoad,'date').value=field($('ebdReportForm'),'date').value=today
   $('ebdConfigTab').hidden=ebdLevel!==3
-  showEbdTab(ebdLevel>=2?'ebdRoll':'ebdAbsenceArea')
+  if(ebdLevel<2){$('openEbd').hidden=true;throw new Error('Sem acesso à gestão da EBD.')}
+  showEbdTab('ebdRoll')
   $('modules').hidden=true
   $('ebdArea').hidden=false
-  if(ebdLevel<2){
-    try{await loadEbdJustifications()}
-    catch(error){$('ebdJustifyStatus').textContent=error.message}
-    return
-  }
   if(!ebdData.rooms.length)$('ebdMessage').textContent=ebdLevel===2?'Nenhuma sala atribuída. Peça a um usuário de nível 3 para liberar sua sala.':'Crie uma sala em Configuração para começar.'
 })
 $('ebdTabs').onclick=event=>{
   const tab=event.target.dataset.ebdTab
-  if(busy||!tab)return
+  if(busy||!tab||ebdLevel<2)return
   if(tab==='ebdAbsenceArea'){
     showEbdTab(tab)
     runEbdJustification(async()=>{})
@@ -2547,20 +2681,21 @@ const ebdJustify=(action,data={})=>request('/rest/v1/rpc/pibrm_ebd_justify',{met
 const absenceStatus={pending:'Em análise',approved:'Falta justificada',rejected:'Justificativa recusada'}
 function clearEbdJustifications(){
   $('ebdAbsenceArea').hidden=true
-  for(const id of ['ebdMyAbsences','ebdPendingAbsences','ebdJustifyStatus'])$(id).replaceChildren()
+  for(const id of ['ebdPendingAbsences','ebdJustifyStatus'])$(id).replaceChildren()
 }
-async function loadEbdJustifications(){
-  const [mine,pending]=await Promise.all([
-    ebdJustify('mine'),ebdLevel>=2?ebdJustify('pending'):[]
-  ])
-  $('ebdMyAbsences').innerHTML=!mine.linked?'<p>Peça ao administrador para vincular sua conta à sua ficha em Gente.</p>':
-    !mine.rows.length?'<p>Nenhuma falta registrada.</p>':mine.rows.map(row=>
-      '<article><h3>'+escape(row.name)+' · '+escape(formatDate(row.date))+'</h3>'+
+async function loadMyAbsences(){
+  $('ebdMyAbsences').replaceChildren()
+  const mine=await ebdJustify('mine')
+  if(!mine.linked)return myAreaUnlinked
+  $('ebdMyAbsences').innerHTML=    !mine.rows.length?'<p>Nenhuma falta registrada.</p>':mine.rows.map(row=>
+      '<article tabindex="-1" data-room="'+escape(row.room)+'" data-date="'+escape(row.date)+'"><h3>'+escape(row.name)+' · '+escape(formatDate(row.date))+'</h3>'+
       (row.status?'<p>'+absenceStatus[row.status]+'</p>':'')+
       (!row.status||row.status==='pending'?'<form data-room="'+escape(row.room)+'" data-date="'+escape(row.date)+'">'+
         '<label>Justificativa<textarea name="reason" maxlength="1000" required>'+escape(row.reason||'')+'</textarea></label>'+
         '<button>Enviar justificativa</button></form>':'<p>'+escape(row.reason||'')+'</p>')+'</article>').join('')
-  $('ebdReviewSection').hidden=ebdLevel<2
+}
+async function loadEbdJustifications(){
+  const pending=await ebdJustify('pending')
   $('ebdPendingAbsences').innerHTML=pending.length?pending.map(row=>
     '<article data-room="'+escape(row.room)+'" data-date="'+escape(row.date)+'" data-person="'+escape(row.person)+'">'+
     '<h3>'+escape(row.name)+' · '+escape(row.class)+' · '+escape(formatDate(row.date))+'</h3><p>'+escape(row.reason)+'</p>'+
@@ -2582,7 +2717,11 @@ async function runEbdJustification(task,message=''){
 $('ebdMyAbsences').onsubmit=event=>{
   event.preventDefault()
   const form=event.target
-  runEbdJustification(()=>ebdJustify('submit',{...form.dataset,reason:field(form,'reason').value.trim()}),'Justificativa enviada.')
+  runMyArea(async()=>{
+    await ebdJustify('submit',{...form.dataset,reason:field(form,'reason').value.trim()})
+    await loadMyAbsences()
+    return 'Justificativa enviada.'
+  })
 }
 $('ebdPendingAbsences').onclick=event=>{
   const button=event.target.closest('[data-decision]')
@@ -2598,8 +2737,11 @@ $('ebdPendingAbsences').onclick=event=>{
 function logout(message='') {
   treasuryWrite=false
   titheDirectory=[]
-  $('openMyTithes').hidden=true
-  clearMyTithes()
+  $('openMyArea').hidden=true
+  myAreaBadgeRequest++
+  myAreaNotices=[]
+  renderMyAreaNotices()
+  clearMyArea()
   arrivalEvent=null
   arrivals.clear()
   clearIntegration()
@@ -2642,10 +2784,11 @@ document.querySelectorAll('.goModules').forEach(button=>button.onclick=()=>{
   clearEbdJustifications()
   clearEbd()
   $('workspace').hidden=$('userManagement').hidden=true
-  clearMyTithes()
+  clearMyArea()
   clearIntegration()
   clearPeople()
   $('modules').hidden=false
+  refreshMyAreaBadge()
 })
 $('openTreasury').onclick=async()=>{
   if(busy)return
@@ -2863,11 +3006,8 @@ $('login').onsubmit=async event=>{
     document.querySelectorAll('nav button').forEach(item=>{item.hidden=!visibleTab(item.dataset.tab)})
     $('identity').textContent=account.display_name
     $('openUsers').hidden=account.manages_users!==true
-    const [permissions,profile]=await Promise.all([
-      request('/rest/v1/rpc/pibrm_module_permissions',{method:'POST',body:{}}),
-      request('/rest/v1/rpc/pibrm_my_tithes',{method:'POST',body:{}}).catch(()=>null)
-    ])
-    $('openMyTithes').hidden=!profile?.linked
+    const permissions=await request('/rest/v1/rpc/pibrm_module_permissions',{method:'POST',body:{}})
+    $('openMyArea').hidden=false
     $('openPeople').hidden=permissions.people<1
     $('openSecretary').hidden=permissions.people!==2
     $('openIntegration').hidden=permissions.integration!==true
@@ -2875,9 +3015,10 @@ $('login').onsubmit=async event=>{
     treasuryWrite=permissions.treasury_write===true
     $('moduleAccessSettings').hidden=!(admin()&&account.manages_users)
     ebdLevel=Number(permissions.ebd)
-    $('openEbd').hidden=false
+    $('openEbd').hidden=ebdLevel<2
     $('access').hidden=true
     $('modules').hidden=false
+    refreshMyAreaBadge()
   }catch(error){
     logout('Não foi possível entrar. '+error.message)
   }finally{
