@@ -184,6 +184,7 @@
 #closeForm,#reopenForm{align-items:end}
 #myTithesTotal strong{display:block;font-size:1.65rem}
 #myTithesRows{max-width:38rem}
+.document-logo{display:block;width:90px;max-height:70px;object-fit:contain;margin:0 auto 12px}
 #attendanceForm{max-width:46rem;margin-bottom:12px}
 #attendanceForm input[type=date]{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box}
 #attendanceSheet{background:white;color:#20352c;padding:18px;margin-top:14px;border:1px solid #dce7df;border-radius:8px}
@@ -352,7 +353,7 @@
 <button id="downloadAttendance" type="button" hidden>Baixar PDF</button>
 </div>
 <p id="attendanceStatus" role="status"></p>
-<div id="attendanceSheet" hidden></div>
+<div id="attendanceSheet" hidden><img class="document-logo" alt="Logo da PIBRM"><div id="attendanceContent"></div></div>
 </section>
 </main>
 <main id="ebdArea" hidden>
@@ -566,7 +567,7 @@
 <button class="primary">Salvar lançamento</button><button type="button" id="cancelEntry" hidden>Cancelar edição</button>
 </form>
 <div class="scroll" id="entries"></div></section>
-<section id="cashflow" hidden><h2>Fluxo de Caixa</h2><p id="cashflowPeriod"></p>
+<section id="cashflow" hidden><h2>Fluxo de Caixa</h2><img class="document-logo" alt="Logo da PIBRM"><p id="cashflowPeriod"></p>
 <div class="toolbar"><button type="button" class="primary" id="downloadCashflow">Baixar PDF</button>
 <button type="button" id="printCashflow">Imprimir</button><span id="downloadCashflowStatus" role="status"></span></div>
 <div class="scroll" id="cashflowRows"></div></section>
@@ -587,7 +588,7 @@
 <button type="button" class="primary" id="downloadReport">Baixar PDF</button>
 <button type="button" id="print">Imprimir</button><span id="downloadReportStatus" role="status"></span></div>
 <h2>Primeira Igreja Batista Regular de Maracanaú<br>Relatório financeiro <span id="reportMonth"></span></h2>
-<img id="reportLogo" alt="Logo da PIBRM" width="90" style="display:block;margin:12px auto;max-height:70px;object-fit:contain">
+<img class="document-logo" alt="Logo da PIBRM">
 <p id="reportStatus"></p><div id="reportBody"></div></section>
 <section id="cashboxes" hidden><h2>Caixinhas</h2>
 <form id="boxForm"><label>Nome da caixinha<input name="name" required maxlength="100"></label>
@@ -899,7 +900,6 @@ function renderReport(incoming,outgoing,opening,closing){
     }
   }
   html+=block('Resumo do Caixa',row('Total das entradas',sum(incoming))+row('Total das saídas com o designado',sum(outgoing))+row('Resultado do mês',sum(incoming)-sum(outgoing))+row('Saldo do mês anterior',opening)+row('Saldo para o próximo mês',closing,true,true),'summary')
-  $('reportLogo').src=document.querySelector('header .brand img').src
   if(monthly?.reportBoxes!==null&&monthly?.reportBoxes!==undefined){
     const boxes=monthly.reportBoxes
     html+=block('Resumo das Caixinhas',boxes.length
@@ -1095,14 +1095,19 @@ function wrapReportPdfText(value,font,availableWidth,size){
   return lines
 }
 
+const churchLogoSource=document.querySelector('header .brand img').src
+for(const logo of document.querySelectorAll('.document-logo'))logo.src=churchLogoSource
+function embedChurchLogo(pdf){
+  return churchLogoSource.startsWith('data:image/png')?pdf.embedPng(churchLogoSource):pdf.embedJpg(churchLogoSource)
+}
+
 async function buildReportPdf(title, reportStatus, blocks, ledger){
   const {PDFDocument,StandardFonts,rgb}=window.PDFLib
   const pdf=await PDFDocument.create()
   pdf.setTitle(title)
   const normal=await pdf.embedFont(StandardFonts.Helvetica)
   const bold=await pdf.embedFont(StandardFonts.HelveticaBold)
-  const logoSource=document.querySelector('header .brand img').src
-  const logo=await (logoSource.startsWith('data:image/png')?pdf.embedPng(logoSource):pdf.embedJpg(logoSource))
+  const logo=await embedChurchLogo(pdf)
   const logoSize=logo.scaleToFit(63,47)
   const supported=new Set(normal.getCharacterSet())
   const printable=value=>Array.from(value.normalize('NFC').replace(/\s+/g,' ').trim(),
@@ -1699,7 +1704,7 @@ let attendanceList=null
 function clearAttendance(){
   attendanceList=null
   $('printAttendance').hidden=$('downloadAttendance').hidden=attendanceSheet.hidden=true
-  attendanceSheet.replaceChildren()
+  $('attendanceContent').replaceChildren()
   attendanceStatus.textContent=''
 }
 function showSecretaryTab(tab){
@@ -1733,7 +1738,7 @@ attendanceForm.onsubmit=async event=>{
     if(!members.length){attendanceStatus.textContent='Nenhum membro no quadro oficial.';return}
     const rows=members.map((member,i)=>[String(i+1),member.full_name,personLabel(member),''])
     attendanceList={date,type,rows}
-    attendanceSheet.innerHTML='<h3>'+escape(attendanceChurch)+'</h3><p>'+escape(attendanceAddress)+'<br>'+
+    $('attendanceContent').innerHTML='<h3>'+escape(attendanceChurch)+'</h3><p>'+escape(attendanceAddress)+'<br>'+
       escape(attendanceRegistration)+'</p><p><strong>Lista de presença</strong></p><p>'+escape(attendanceSessionLabel(type))+
       ' · '+escape(formatDate(date))+'</p><table><colgroup><col style="width:7%"><col style="width:30%"><col style="width:20%"><col style="width:43%"></colgroup>'+
       '<thead><tr>'+attendanceColumns.map(title=>'<th scope="col">'+escape(title)+'</th>').join('')+
@@ -1763,6 +1768,8 @@ async function buildAttendancePdf(list){
   pdf.setTitle('Lista de presença · '+attendanceSessionLabel(list.type)+' · '+formatDate(list.date))
   const normal=await pdf.embedFont(StandardFonts.Helvetica)
   const bold=await pdf.embedFont(StandardFonts.HelveticaBold)
+  const logo=await embedChurchLogo(pdf)
+  const logoSize=logo.scaleToFit(63,38)
   const supported=new Set(normal.getCharacterSet())
   const ink=rgb(.12,.16,.14), border=rgb(.32,.35,.33), header=rgb(.90,.93,.90)
   const width=595.28,height=841.89,margin=36
@@ -1789,13 +1796,14 @@ async function buildAttendancePdf(list){
   }
   function addPage(){
     page=pdf.addPage([width,height])
-    center(attendanceChurch,height-38,bold,13)
-    center(attendanceAddress,height-53,normal,9)
-    center(attendanceRegistration,height-66,normal,9)
-    center('Lista de presença',height-91,bold,15)
-    center(attendanceSessionLabel(list.type)+' · '+formatDate(list.date),height-108,bold,10)
+    page.drawImage(logo,{x:(width-logoSize.width)/2,y:height-66,...logoSize})
+    center(attendanceChurch,height-84,bold,13)
+    center(attendanceAddress,height-99,normal,9)
+    center(attendanceRegistration,height-112,normal,9)
+    center('Lista de presença',height-137,bold,15)
+    center(attendanceSessionLabel(list.type)+' · '+formatDate(list.date),height-154,bold,10)
     page.drawText('Página '+pdf.getPageCount(),{x:margin,y:21,font:normal,size:8,color:ink})
-    y=height-122
+    y=height-168
     drawRow(attendanceColumns.map(title=>[title]),22,true)
   }
   addPage()
