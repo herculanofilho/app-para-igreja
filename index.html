@@ -184,6 +184,32 @@
 #closeForm,#reopenForm{align-items:end}
 #myTithesTotal strong{display:block;font-size:1.65rem}
 #myTithesRows{max-width:38rem}
+#attendanceForm{max-width:46rem;margin-bottom:12px}
+#attendanceForm input[type=date]{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+#attendanceSheet{background:white;color:#20352c;padding:18px;margin-top:14px;border:1px solid #dce7df;border-radius:8px}
+#attendanceSheet h3,#attendanceSheet p{text-align:center}
+#attendanceSheet h3{margin:0 0 6px}
+#attendanceSheet p{margin:5px 0}
+#attendanceSheet table{width:100%;table-layout:fixed}
+#attendanceSheet :is(th,td){border:1px solid #bdc9c1;overflow-wrap:anywhere}
+#attendanceSheet th:first-child,#attendanceSheet td:first-child{text-align:center;padding-inline:2px}
+#attendanceSheet td{height:38px}
+@media screen and (max-width:650px){
+  #attendanceForm{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch}
+  #attendanceSheet{padding:10px}
+  #attendanceSheet :is(td,th){padding:5px 3px;font-size:12px}
+}
+@media print{
+  body:has(#peopleArea:not([hidden]) #attendanceSheet:not([hidden])) > :not(#peopleArea){display:none!important}
+  body:has(#peopleArea:not([hidden]) #attendanceSheet:not([hidden])) #peopleArea > :not(#attendanceSection){display:none!important}
+  body:has(#peopleArea:not([hidden]) #attendanceSheet:not([hidden])) #attendanceSection{display:block!important;border:0;padding:0;margin:0}
+  #attendanceSection > :not(#attendanceSheet){display:none!important}
+  #attendanceSheet{margin:0;padding:0;border:0;color:black;font-size:10pt}
+  #attendanceSheet thead{display:table-header-group}
+  #attendanceSheet tr{break-inside:avoid}
+  #attendanceSheet td{height:27pt}
+  #attendanceSheet :is(th,td){border-color:#545454}
+}
 #openMyArea{position:relative;padding-right:56px}
 #myAreaBadge{position:absolute;top:8px;right:8px;display:grid;place-items:center;min-width:26px;height:26px;padding:0 5px;border-radius:50px;background:#ad2340;color:#fff;font-size:13px;font-weight:700}
 #myAreaNotices{padding:0;list-style:none}
@@ -254,9 +280,28 @@
 <label>Buscar por nome<input id="peopleSearch" type="search"></label>
 <label id="peopleFilterLabel" hidden>Vínculo<select id="peopleFilter"></select></label>
 <button id="newMember" type="button" class="primary" hidden>Cadastrar membro</button>
+<button id="openAttendance" type="button" aria-controls="attendanceSection" aria-expanded="false" hidden>Lista de presença</button>
 </div>
 <p id="peopleMessage" role="status"></p>
 <div id="peopleList" class="scroll"></div>
+</section>
+<section id="attendanceSection" hidden aria-labelledby="attendanceTitle">
+<h2 id="attendanceTitle">Lista de presença</h2>
+<form id="attendanceForm">
+<label>Data da sessão<input name="date" type="date" required></label>
+<label>Tipo de sessão<select name="type" required>
+<option value="ordinary">Ordinária</option>
+<option value="extraordinary">Extraordinária</option>
+<option value="general">Assembleia Geral</option>
+</select></label>
+<button class="primary">Gerar lista</button>
+</form>
+<div class="toolbar">
+<button id="printAttendance" type="button" hidden>Imprimir</button>
+<button id="downloadAttendance" type="button" hidden>Baixar PDF</button>
+</div>
+<p id="attendanceStatus" role="status"></p>
+<div id="attendanceSheet" hidden></div>
 </section>
 <section id="integrationReferrals" hidden>
 <h2>Encaminhamentos da Integração</h2><ul id="integrationReferralsList"></ul>
@@ -1021,6 +1066,26 @@ field(entry,'category').onchange=purposeStatus
 $('cancelEntry').onclick=resetEntry
 $('cancelCategory').onclick=resetCategory
 $('print').onclick=()=>window.print()
+function wrapReportPdfText(value,font,availableWidth,size){
+  const lines=[]
+  let current=''
+  for(const word of value.split(' ')){
+    const joined=current?current+' '+word:word
+    if(font.widthOfTextAtSize(joined,size)<=availableWidth){current=joined;continue}
+    if(current)lines.push(current)
+    current=''
+    for(const character of word){
+      if(current&&font.widthOfTextAtSize(current+character,size)>availableWidth){
+        lines.push(current)
+        current=''
+      }
+      current+=character
+    }
+  }
+  lines.push(current)
+  return lines
+}
+
 async function buildReportPdf(title, reportStatus, blocks, ledger){
   const {PDFDocument,StandardFonts,rgb}=window.PDFLib
   const pdf=await PDFDocument.create()
@@ -1052,25 +1117,7 @@ async function buildReportPdf(title, reportStatus, blocks, ledger){
     y=height-101
   }
 
-  function wrapped(value,font,availableWidth=columnWidth,size=fontSize){
-    const lines=[]
-    let current=''
-    for(const word of printable(value).split(' ')){
-      const joined=current?current+' '+word:word
-      if(font.widthOfTextAtSize(joined,size)<=availableWidth){current=joined;continue}
-      if(current)lines.push(current)
-      current=''
-      for(const character of word){
-        if(current&&font.widthOfTextAtSize(current+character,size)>availableWidth){
-          lines.push(current)
-          current=''
-        }
-        current+=character
-      }
-    }
-    lines.push(current)
-    return lines
-  }
+  const wrapped=(value,font,availableWidth=columnWidth,size=fontSize)=>wrapReportPdfText(printable(value),font,availableWidth,size)
 
   const headingColors={in:rgb(.86,.99,.9),out:rgb(1,.89,.89),summary:green}
   const white=rgb(1,1,1)
@@ -1611,6 +1658,9 @@ field(memberForm,'cep').onblur=()=>{
 let peopleMode, peopleRows=[], selectedPerson
 
 function clearPeople(){
+  $('attendanceSection').hidden=true
+  $('openAttendance').setAttribute('aria-expanded','false')
+  clearAttendance()
   peopleRows=[]
   selectedPerson=null
   addressLookup++
@@ -1626,6 +1676,123 @@ function clearPeople(){
 
 function personLabel(row){
   return relationshipNames[row.relationship]
+}
+
+const attendanceForm=$('attendanceForm')
+const attendanceStatus=$('attendanceStatus')
+const attendanceSheet=$('attendanceSheet')
+const attendanceChurch='Primeira Igreja Batista Regular de Maracanaú'
+const attendanceAddress='Avenida Faustino Albuquerque, nº 151 – Alto da Mangueira – Maracanaú/CE'
+const attendanceRegistration='CEP 61905-125 · CNPJ 05.727.962/0001-60'
+const attendanceColumns=['Nº','Nome completo','Situação','Assinatura']
+let attendanceList=null
+
+function clearAttendance(){
+  attendanceList=null
+  $('printAttendance').hidden=$('downloadAttendance').hidden=attendanceSheet.hidden=true
+  attendanceSheet.replaceChildren()
+  attendanceStatus.textContent=''
+}
+$('openAttendance').onclick=()=>{
+  if(busy||peopleMode!=='secretary')return
+  const section=$('attendanceSection')
+  section.hidden=!section.hidden
+  $('openAttendance').setAttribute('aria-expanded',String(!section.hidden))
+  if(!section.hidden)section.scrollIntoView({block:'start'})
+}
+attendanceForm.oninput=clearAttendance
+attendanceForm.onsubmit=async event=>{
+  event.preventDefault()
+  if(busy||peopleMode!=='secretary')return
+  clearAttendance()
+  const date=field(attendanceForm,'date').value
+  const control=field(attendanceForm,'type')
+  const type=control.selectedOptions[0].textContent
+  const button=attendanceForm.querySelector('button')
+  busy=true
+  button.disabled=true
+  attendanceStatus.textContent='Carregando o quadro de membros.'
+  try{
+    await loadPeople()
+    if(field(attendanceForm,'date').value!==date||control.selectedOptions[0].textContent!==type)return
+    const members=peopleRows.filter(row=>memberCategories.includes(row.relationship))
+      .sort((a,b)=>Number(b.relationship==='voter')-Number(a.relationship==='voter')||a.full_name.localeCompare(b.full_name,'pt-BR'))
+    if(!members.length){attendanceStatus.textContent='Nenhum membro no quadro oficial.';return}
+    const rows=members.map((member,i)=>[String(i+1),member.full_name,personLabel(member),''])
+    attendanceList={date,type,rows}
+    attendanceSheet.innerHTML='<h3>'+escape(attendanceChurch)+'</h3><p>'+escape(attendanceAddress)+'<br>'+
+      escape(attendanceRegistration)+'</p><p><strong>Lista de presença</strong></p><p>'+escape(attendanceSessionLabel(type))+
+      ' · '+escape(formatDate(date))+'</p><table><colgroup><col style="width:7%"><col style="width:30%"><col style="width:20%"><col style="width:43%"></colgroup>'+
+      '<thead><tr>'+attendanceColumns.map(title=>'<th scope="col">'+escape(title)+'</th>').join('')+
+      '</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(value=>'<td>'+escape(value)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+    $('printAttendance').hidden=$('downloadAttendance').hidden=attendanceSheet.hidden=false
+    attendanceStatus.textContent=members.length+' '+(members.length===1?'membro na lista.':'membros na lista.')
+  }catch(error){
+    if(error.status===401)logout('Sessão expirada. Entre novamente.')
+    else attendanceStatus.textContent='Não foi possível gerar a lista. '+error.message
+  }finally{busy=false;button.disabled=false}
+}
+function attendanceSessionLabel(type){
+  return type==='Assembleia Geral'?type:'Sessão '+type
+}
+$('printAttendance').onclick=()=>{
+  if(attendanceList&&peopleMode==='secretary')window.print()
+}
+$('downloadAttendance').onclick=()=>{
+  if(!attendanceList||peopleMode!=='secretary')return
+  const list=attendanceList
+  const slug=normalizeName(list.type).replaceAll(' ','-')
+  downloadPdf($('downloadAttendance'),attendanceStatus,'lista-presenca-'+slug+'-'+list.date+'.pdf',()=>buildAttendancePdf(list))
+}
+async function buildAttendancePdf(list){
+  const {PDFDocument,StandardFonts,rgb}=window.PDFLib
+  const pdf=await PDFDocument.create()
+  pdf.setTitle('Lista de presença · '+attendanceSessionLabel(list.type)+' · '+formatDate(list.date))
+  const normal=await pdf.embedFont(StandardFonts.Helvetica)
+  const bold=await pdf.embedFont(StandardFonts.HelveticaBold)
+  const supported=new Set(normal.getCharacterSet())
+  const ink=rgb(.12,.16,.14), border=rgb(.32,.35,.33), header=rgb(.90,.93,.90)
+  const width=595.28,height=841.89,margin=36
+  const widths=[32,158,106,width-2*margin-296]
+  const textSize=9
+  const printable=value=>Array.from(value.normalize('NFC').replace(/\s+/g,' ').trim(),
+    c=>supported.has(c.codePointAt(0))?c:'?').join('')
+  let page, y
+
+  function center(text,baseline,font,size){
+    const value=printable(text)
+    page.drawText(value,{x:(width-font.widthOfTextAtSize(value,size))/2,y:baseline,font,size,color:ink})
+  }
+  function drawRow(lines,rowHeight,heading){
+    let x=margin
+    for(let i=0;i<widths.length;i++){
+      page.drawRectangle({x,y:y-rowHeight,width:widths[i],height:rowHeight,borderColor:border,borderWidth:.5,
+        ...(heading?{color:header}:{})})
+      const font=heading?bold:normal
+      lines[i].forEach((line,i)=>page.drawText(line,{x:x+5,y:y-12-11*i,font,size:textSize,color:ink}))
+      x+=widths[i]
+    }
+    y-=rowHeight
+  }
+  function addPage(){
+    page=pdf.addPage([width,height])
+    center(attendanceChurch,height-38,bold,13)
+    center(attendanceAddress,height-53,normal,9)
+    center(attendanceRegistration,height-66,normal,9)
+    center('Lista de presença',height-91,bold,15)
+    center(attendanceSessionLabel(list.type)+' · '+formatDate(list.date),height-108,bold,10)
+    page.drawText('Página '+pdf.getPageCount(),{x:margin,y:21,font:normal,size:8,color:ink})
+    y=height-122
+    drawRow(attendanceColumns.map(title=>[title]),22,true)
+  }
+  addPage()
+  for(const row of list.rows){
+    const lines=row.map((value,index)=>wrapReportPdfText(printable(value),normal,widths[index]-10,textSize))
+    const rowHeight=Math.max(28,12+11*Math.max(...lines.map(cell=>cell.length)))
+    if(y-rowHeight<margin)addPage()
+    drawRow(lines,rowHeight,false)
+  }
+  return pdf.save()
 }
 
 const normalizeName = name => name.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim()
@@ -1669,7 +1836,9 @@ async function openPeople(mode){
     peopleMode=mode
     const secretary=mode==='secretary'
     $('peopleTitle').textContent=secretary?'Secretaria › Membros':'Gente'
-    $('newMember').hidden=!secretary
+    $('newMember').hidden=$('openAttendance').hidden=!secretary
+    $('attendanceForm').reset()
+    field($('attendanceForm'),'date').value=integrationToday()
     $('peopleFilterLabel').hidden=!secretary
     $('peopleSearch').value=''
     $('peopleFilter').innerHTML=(secretary?'<option value="members">Quadro oficial</option>':'')+
