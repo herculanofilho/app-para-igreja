@@ -270,7 +270,7 @@
 <label>Ação<select name="action" required></select></label>
 <label>Nome completo<input name="person" minlength="2" maxlength="150"></label>
 <label>Data de nascimento<input name="born" type="date"></label>
-<label>Categoria<select name="category"><option value="">Selecione</option><option value="voter">Votante</option><option value="inactive">Inativo</option></select></label>
+<label>Categoria<select name="category"><option value="">Selecione</option><option value="voter">Votante</option><option value="inactive">Inativo</option><option value="inactive_minor">Inativo (Menor de Idade)</option><option value="inactive_missionary">Inativo (Missionário)</option></select></label>
 <label>Telefone com DDD (opcional)<input name="phone" type="tel" autocomplete="tel-national" maxlength="22" placeholder="(85) 99999-9999"></label>
 <fieldset id="addressFields" hidden><legend>Endereço (opcional)</legend>
 <label>CEP<input name="cep" inputmode="numeric" pattern="[0-9]{5}-?[0-9]{3}" maxlength="9" placeholder="00000-000"></label>
@@ -285,7 +285,15 @@
 <label id="memberDate">Data efetiva<input name="effective" type="date"></label>
 <label id="memberAdmission">Forma de ingresso<select name="admission"><option value="">Selecione</option><option>Batismo</option><option>Carta de transferência</option><option>Testemunho</option></select></label>
 <label id="memberExit">Motivo do desligamento<select name="exitReason"><option value="">Selecione</option><option>Transferência</option><option>Exclusão</option><option>A pedido do interessado</option><option>Falecimento</option></select></label>
-<label id="memberReason">Motivo da mudança<input name="reason" maxlength="250"></label>
+<label id="memberReason">Motivo da mudança<select name="reason">
+<option value="">Selecione</option>
+<option value="absence">Inatividade por ausência às assembleias mensais</option>
+<option value="pastoral">Afastamento Pastoral</option>
+<option value="discipline">Disciplina</option>
+<option value="ebd">Desmatrícula na EBD</option>
+<option value="other">Outros</option>
+</select></label>
+<label hidden>Informe o motivo<input name="reasonOther" maxlength="242" disabled></label>
 <label id="memberMinutes">Referência da ata, se disponível<input name="minutes" maxlength="100"></label>
 <button class="primary">Salvar</button>
 </form>
@@ -1530,8 +1538,10 @@ window.addEventListener('focus',()=>{
 
 const relationshipNames = {
   visitor:'Visitante', congregant:'Congregado', voter:'Membro votante',
-  inactive:'Membro inativo', former:'Ex-membro'
+  inactive:'Membro inativo', inactive_minor:'Inativo (Menor de Idade)',
+  inactive_missionary:'Inativo (Missionário)', former:'Ex-membro'
 }
+const memberCategories=['voter','inactive','inactive_minor','inactive_missionary']
 const membershipActions = {admit:'Registrar admissão', classify:'Alterar categoria', leave:'Registrar desligamento', edit:'Editar dados pessoais'}
 const memberForm = $('memberForm')
 const phoneForm = $('personPhoneForm')
@@ -1624,7 +1634,7 @@ function renderPeople(){
   const filter=peopleMode==='secretary'?$('peopleFilter').value:''
   const search=normalizeName($('peopleSearch').value)
   const rows=peopleRows.filter(row=>{
-    const matches=filter==='members' ? ['voter','inactive'].includes(row.relationship) : !filter||filter===row.relationship
+    const matches=filter==='members' ? memberCategories.includes(row.relationship) : !filter||filter===row.relationship
     return matches&&normalizeName(row.full_name).includes(search)
   })
   if(peopleMode==='directory'){
@@ -1689,7 +1699,8 @@ function updateMembershipFields(){
   const controls={
     person:!selectedPerson||action==='edit', born:!selectedPerson||action==='edit', phone:!addressFields.hidden,
     category:action==='admit'||action==='classify', effective:action!=='edit',
-    admission:action==='admit', exitReason:action==='leave', reason:action==='classify', minutes:action!=='edit'
+    admission:action==='admit', exitReason:action==='leave', reason:action==='classify',
+    reasonOther:action==='classify'&&field(memberForm,'reason').value==='other', minutes:action!=='edit'
   }
   for(const [name,visible] of Object.entries(controls)){
     const control=field(memberForm,name)
@@ -1699,6 +1710,7 @@ function updateMembershipFields(){
   }
 }
 field(memberForm,'action').onchange=updateMembershipFields
+field(memberForm,'reason').onchange=updateMembershipFields
 
 async function openPerson(row){
   selectedPerson=row
@@ -1725,7 +1737,7 @@ async function openPerson(row){
   const secretary=peopleMode==='secretary'
   memberForm.hidden=!secretary
   if(secretary){
-    const member=row&&['voter','inactive'].includes(row.relationship)
+    const member=row&&memberCategories.includes(row.relationship)
     const actions=member?['classify','leave','edit']:['admit']
     phoneForm.hidden=!row||member
     field(phoneForm,'phone').value=field(memberForm,'phone').value
@@ -1789,6 +1801,19 @@ memberForm.onsubmit=async event=>{
   const data=new FormData(memberForm)
   const action=data.get('action')
   const name=data.get('person')?.trim()||null
+  let reason=data.get('admission')||data.get('exitReason')||null
+  if(action==='classify'){
+    const selection=field(memberForm,'reason').selectedOptions[0]
+    if(selection?.value==='other'){
+      const detail=data.get('reasonOther')?.trim()
+      if(!detail){
+        $('peopleMessage').textContent='Informe o motivo da mudança.'
+        field(memberForm,'reasonOther').focus()
+        return
+      }
+      reason='Outros: '+detail
+    }else reason=selection?.value?selection.textContent:null
+  }
   if(!selectedPerson&&peopleRows.some(row=>normalizeName(row.full_name)===normalizeName(name||''))){
     if(!window.confirm('Já existe uma ficha com esse nome. Confirme somente se forem pessoas diferentes.'))return
   }
@@ -1802,7 +1827,7 @@ memberForm.onsubmit=async event=>{
       person:selectedPerson?.id??null,expected_version:selectedPerson?.version??null,action,
       person_name:name,born:data.get('born')||null,category:data.get('category')||null,
       effective_on:data.get('effective')||null,
-      justification:data.get('admission')||data.get('exitReason')||data.get('reason')||null,
+      justification:reason,
       minutes:data.get('minutes')||null,
       phone_number:normalizePhone(data.get('phone')||''),
       address:action==='admit'||action==='edit'
