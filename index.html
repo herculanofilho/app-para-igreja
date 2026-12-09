@@ -270,6 +270,11 @@
   #agendaForm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   #agendaForm :is(label,textarea,input){width:100%;min-width:0;max-width:100%;box-sizing:border-box}
   #agendaForm .agenda-wide{grid-column:1/-1}
+  #agendaParticipants{min-width:0;margin:0;border:1px solid #c9d8cc;border-radius:8px;padding:10px}
+  #agendaPeople{max-height:220px;overflow:auto;margin-top:8px}
+  #agendaPeople label{display:flex;align-items:center;gap:8px;padding:6px 2px}
+  #agendaPeople input[type=checkbox]{width:auto;accent-color:var(--accent)}
+  #agendaPeople span{overflow-wrap:anywhere}
   #agendaForm textarea{min-height:80px;resize:vertical;font:inherit;border:1px solid #c9d8cc;border-radius:8px;padding:8px}
   #agendaStatus:empty{display:none}
   @media(max-width:600px){
@@ -501,6 +506,18 @@
   <label>Horário<input name="event_time" type="time" required></label>
   <label class="agenda-wide">Local (opcional)<input name="location" maxlength="160"></label>
   <label class="agenda-wide">Descrição (opcional)<textarea name="description" maxlength="2000" rows="3"></textarea></label>
+  <label class="agenda-wide">Quem pode ver este evento?
+    <select name="audience">
+      <option value="church">Toda a igreja</option>
+      <option value="restricted">Pessoas selecionadas</option>
+    </select>
+  </label>
+  <fieldset id="agendaParticipants" class="agenda-wide" hidden>
+    <legend>Participantes</legend>
+    <label>Buscar por nome<input id="agendaPersonSearch" type="search" autocomplete="off"></label>
+    <div id="agendaPeople"></div>
+    <small id="agendaSelectionCount" aria-live="polite"></small>
+  </fieldset>
   <div class="agenda-actions agenda-wide">
     <button class="primary" type="submit">Salvar evento</button>
     <button id="agendaCancel" type="button">Cancelar</button>
@@ -2173,11 +2190,17 @@ const agendaDayLabel=new Intl.DateTimeFormat('pt-BR',{dateStyle:'full',timeZone:
 const agendaDate=day=>new Date(day+'T12:00:00Z')
 const agendaIso=date=>date.toISOString().slice(0,10)
 let agendaDay='', agendaRows=[], agendaEditing=null, agendaManage=false
+let agendaPeople=[]
+const agendaSelected=new Set()
 
 function closeAgendaEditor(){
   agendaEditor.hidden=true
   agendaForm.reset()
   agendaEditing=null
+  agendaPeople=[]
+  agendaSelected.clear()
+  $('agendaPeople').replaceChildren()
+  $('agendaParticipants').hidden=true
   $('agendaEditorStatus').textContent=''
 }
 
@@ -2300,14 +2323,58 @@ async function loadAgendaDay(day,reload=false){
   }
 }
 
+function renderAgendaPeople(){
+  const normalize=value=>value.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR')
+  const search=normalize($('agendaPersonSearch').value.trim())
+  const list=$('agendaPeople')
+  list.replaceChildren()
+  for(const person of agendaPeople.filter(person=>normalize(person.name??'').includes(search))){
+    const label=document.createElement('label')
+    const input=document.createElement('input')
+    input.type='checkbox'
+    input.checked=agendaSelected.has(person.id)
+    input.onchange=()=>{
+      if(input.checked)agendaSelected.add(person.id)
+      else agendaSelected.delete(person.id)
+      updateAgendaSelectionCount()
+    }
+    const name=document.createElement('span')
+    name.textContent=[person.name,person.email,person.active?null:'conta inativa'].filter(Boolean).join(' · ')
+    label.append(input,name)
+    list.append(label)
+  }
+  if(!list.childElementCount)list.textContent='Nenhuma conta encontrada.'
+}
+
+function updateAgendaSelectionCount(){
+  const count=agendaSelected.size
+  $('agendaSelectionCount').textContent=count===1?'1 pessoa selecionada':count+' pessoas selecionadas'
+}
+
+function showAgendaParticipants(){
+  $('agendaParticipants').hidden=field(agendaForm,'audience').value!=='restricted'
+  if(!$('agendaParticipants').hidden){
+    renderAgendaPeople()
+    updateAgendaSelectionCount()
+  }
+}
+
 function editAgendaEvent(row=null){
   if(busy||!agendaManage)return
-  closeAgendaEditor()
-  agendaEditing=row
-  $('agendaEditorTitle').textContent=row?'Editar evento':'Novo evento'
-  for(const name of agendaFields)field(agendaForm,name).value=row?.[name]??(name==='event_date'?agendaDay:'')
-  agendaEditor.hidden=false
-  field(agendaForm,'title').focus()
+  return runAgenda(async()=>{
+    const options=await request('/rest/v1/rpc/pibrm_agenda_editor_options',
+      {method:'POST',body:{target_id:row?.id??null}})
+    closeAgendaEditor()
+    agendaEditing=row
+    agendaPeople=options.people
+    for(const person of agendaPeople)if(person.selected)agendaSelected.add(person.id)
+    $('agendaEditorTitle').textContent=row?'Editar evento':'Novo evento'
+    for(const name of agendaFields)field(agendaForm,name).value=row?.[name]??(name==='event_date'?agendaDay:'')
+    field(agendaForm,'audience').value=options.restricted?'restricted':'church'
+    showAgendaParticipants()
+    agendaEditor.hidden=false
+    field(agendaForm,'title').focus()
+  })
 }
 
 function agendaEventFilter(row){
@@ -2366,6 +2433,8 @@ $('agendaNext').onclick=()=>moveAgendaMonth(1)
 $('agendaToday').onclick=()=>selectAgendaDay(integrationToday())
 $('agendaNew').onclick=()=>editAgendaEvent()
 $('agendaCancel').onclick=()=>{if(!busy)closeAgendaEditor()}
+field(agendaForm,'audience').onchange=showAgendaParticipants
+$('agendaPersonSearch').oninput=renderAgendaPeople
 agendaForm.onsubmit=event=>{
   event.preventDefault()
   if(!agendaManage)return
@@ -2375,9 +2444,12 @@ agendaForm.onsubmit=event=>{
     if(!body.title)throw new Error('Informe o nome do evento.')
     body.location=body.location||null
     body.description=body.description||null
-    const saved=await request('/rest/v1/pibrm_agenda_events'+(row?agendaEventFilter(row):''),
-      {method:row?'PATCH':'POST',body})
-    if(!saved?.length)throw new Error('Não foi possível salvar o evento. Reabra a Agenda para verificar o registro e sua permissão.')
+    const restricted=field(agendaForm,'audience').value==='restricted'
+    if(restricted&&!agendaSelected.size)throw new Error('Selecione pelo menos uma pessoa para o evento restrito.')
+    await request('/rest/v1/rpc/pibrm_save_agenda_event',{method:'POST',body:{
+      target_id:row?.id??null,expected_revision:row?.revision??null,event_data:body,
+      participants:restricted?[...agendaSelected]:null
+    }})
     closeAgendaEditor()
     await refreshAgendaAfterWrite(body.event_date,'Evento salvo.')
   },$('agendaEditorStatus'))
