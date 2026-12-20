@@ -1,6 +1,6 @@
 {
-  "name": "APP para Igreja | PIBRM",
-  "short_name": "PIBRM",
+  "name": "App para Igreja",
+  "short_name": "App para Igreja",
   "lang": "pt-BR",
   "start_url": "./",
   "scope": "./",
